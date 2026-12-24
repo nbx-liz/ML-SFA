@@ -71,6 +71,22 @@ def _nll_half_normal_weighted(
     return -float(np.sum(weights * ll_i))
 
 
+def _is_text(value: object, expected: str) -> bool:
+    """Compare with a string; arrays would compare element by element."""
+    return isinstance(value, str) and value == expected
+
+
+def _is_positive_finite(value: object) -> bool:
+    """Whether *value* is a real number that is a valid positive float."""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        return False
+    try:
+        number = float(value)
+    except OverflowError:  # integers beyond the range of float
+        return False
+    return 0.0 < number < float("inf")
+
+
 class KernelSFA(BaseSFAEstimator):
     """Local polynomial SFA estimator with kernel-weighted MLE.
 
@@ -117,23 +133,20 @@ class KernelSFA(BaseSFAEstimator):
 
     def _check_params(self) -> None:
         """Raise ``ValueError`` for parameter values that are not supported."""
-        if self.inefficiency != "half-normal":
+        if not _is_text(self.inefficiency, "half-normal"):
             msg = (
                 f"KernelSFA does not support inefficiency={self.inefficiency!r}. "
                 "Only 'half-normal' is supported."
             )
             raise ValueError(msg)
-        if self.kernel != "gaussian":
+        if not _is_text(self.kernel, "gaussian"):
             msg = (
                 f"KernelSFA does not support kernel={self.kernel!r}. "
                 "Only 'gaussian' is supported."
             )
             raise ValueError(msg)
-        is_number = isinstance(self.bandwidth, Real) and not isinstance(
-            self.bandwidth, bool
-        )
-        if self.bandwidth != "scott" and not (
-            is_number and 0.0 < float(self.bandwidth) < float("inf")
+        if not _is_text(self.bandwidth, "scott") and not _is_positive_finite(
+            self.bandwidth
         ):
             msg = (
                 "bandwidth must be 'scott' or a positive finite number, "
