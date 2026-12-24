@@ -22,6 +22,7 @@ from typing import Self
 import numpy as np
 import torch
 import torch.nn as nn
+from scipy.optimize import minimize
 
 from ml_sfa._types import FloatArray, InefficiencyType
 from ml_sfa.models._sfa_loss import (
@@ -49,6 +50,13 @@ __all__ = ["NNFrontierSFA"]
 
 # Spread of an input relative to its size, below which it counts as constant.
 _MIN_RELATIVE_SPREAD = 1e-10
+
+
+# Restarts of the scales: number of rounds, sigma_u relative to the spread of the
+# residuals, and the smallest gain in log-likelihood that counts.
+_MAX_RESTARTS = 5
+_RESTART_RATIOS = (0.3, 1.0, 1.6)
+_MIN_IMPROVEMENT = 0.01
 
 
 def _bounded(log_sigma: torch.Tensor) -> torch.Tensor:
@@ -113,6 +121,13 @@ class _FrontierNet(nn.Module):
         scale = X.std(dim=0, correction=0)
         self.x_mean = X.mean(dim=0)
         self.x_scale = torch.where(varies, scale, torch.ones_like(scale))
+
+    def intercept(self) -> nn.Parameter:
+        """Bias of the output layer, which shifts the whole frontier."""
+        layers = self.net.net if isinstance(self.net, MonotonicMLP) else self.net
+        bias = list(layers.children())[-1].bias
+        assert isinstance(bias, nn.Parameter)
+        return bias
 
     def mu(self) -> torch.Tensor:
         """Location before truncation, bounded relative to sigma_u."""
@@ -340,6 +355,67 @@ class NNFrontierSFA(BaseSFAEstimator):
             )
         return float(nll)
 
+    def _restart_scales(
+        self, net: _FrontierNet, X_t: torch.Tensor, y_t: torch.Tensor, nll: float
+    ) -> float:
+        """Leave solutions where the optimiser stopped too early.
+
+        ``sigma_u = 0`` is a stationary point of the likelihood, so fine-tuning
+        can end there although a positive value is better.  With the shape of the
+        frontier fixed, only the intercept and the two scales remain, and
+        trying several starting values is cheap.  Fine-tuning continues from the
+        best one if it improves the likelihood.
+
+        Returns
+        -------
+        float
+            Final negative log-likelihood, never higher than *nll*.
+        """
+        with torch.no_grad():
+            residuals = y_t - net(X_t)
+        spread = max(float(residuals.std()), 1e-8)
+        side = -1.0 if self.cost else 1.0
+        log_scales = (net.log_sigma_v, net.log_sigma_u)
+
+        def profile(params: np.ndarray) -> float:
+            with torch.no_grad():
+                net.log_sigma_v.fill_(params[1])
+                net.log_sigma_u.fill_(params[2])
+                value = self._compute_nll(
+                    residuals - params[0] * spread, *log_scales, net.mu()
+                )
+            return float(value)
+
+        for _ in range(_MAX_RESTARTS):
+            saved = {k: v.clone() for k, v in net.state_dict().items()}
+            centre = float(residuals.mean())
+            starts = [
+                [
+                    centre / spread + side * 0.8 * ratio,
+                    np.log(spread * 0.7),
+                    np.log(spread * ratio),
+                ]
+                for ratio in _RESTART_RATIOS
+            ]
+            best = min(
+                (minimize(profile, s, method="Nelder-Mead") for s in starts),
+                key=lambda result: float(result.fun),
+            )
+            if not best.fun < nll - _MIN_IMPROVEMENT:
+                net.load_state_dict(saved)
+                break
+            profile(best.x)  # sets the scales
+            with torch.no_grad():
+                net.intercept().add_(best.x[0] * spread)
+            candidate = self._finetune(net, X_t, y_t)
+            if not candidate < nll:
+                net.load_state_dict(saved)
+                break
+            nll = candidate
+            with torch.no_grad():
+                residuals = y_t - net(X_t)
+        return nll
+
     def _fit_single(
         self,
         X_t: torch.Tensor,
@@ -415,6 +491,8 @@ class NNFrontierSFA(BaseSFAEstimator):
                 "initialisations. Check y for extreme values, or increase n_inits."
             )
             raise RuntimeError(msg)
+
+        best_nll = self._restart_scales(best_net, X_t, y_t, best_nll)
 
         # Store fitted attributes
         self._net = best_net
