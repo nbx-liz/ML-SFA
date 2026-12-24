@@ -8,8 +8,9 @@ Two-phase optimisation:
 1. **MSE pre-training** — warm-start the NN weights with Adam.
 2. **SFA fine-tuning** — switch to the SFA NLL loss with L-BFGS.
 
-Monotonicity (∂f/∂x_j ≥ 0) can be enforced architecturally via
-``MonotonicMLP`` (non-negative weights through softplus transform).
+Inputs are standardised internally.  Monotonicity (∂f/∂x_j ≥ 0) can be
+enforced architecturally via ``MonotonicMLP`` (non-negative weights with
+convex and concave units).
 
 Requires ``torch`` (install via ``pip install ml-sfa[nn]``).
 """
@@ -46,6 +47,10 @@ __all__ = ["NNFrontierSFA"]
 # ---------------------------------------------------------------------------
 
 
+# Spread of an input relative to its size, below which it counts as constant.
+_MIN_RELATIVE_SPREAD = 1e-10
+
+
 def _bounded(log_sigma: torch.Tensor) -> torch.Tensor:
     """Limit a log scale to the range used by ``ParametricSFA``."""
     return log_sigma.clamp(-MAX_LOG_SIGMA, MAX_LOG_SIGMA)
@@ -65,6 +70,9 @@ class _FrontierNet(nn.Module):
     estimate_mu : bool
         If ``True`` add the location of the truncated-normal distribution.
     """
+
+    x_mean: torch.Tensor
+    x_scale: torch.Tensor
 
     def __init__(
         self,
@@ -89,9 +97,22 @@ class _FrontierNet(nn.Module):
 
         self.log_sigma_v = nn.Parameter(torch.tensor(0.0, dtype=torch.float64))
         self.log_sigma_u = nn.Parameter(torch.tensor(0.0, dtype=torch.float64))
+        self.register_buffer("x_mean", torch.zeros(in_dim, dtype=torch.float64))
+        self.register_buffer("x_scale", torch.ones(in_dim, dtype=torch.float64))
         self.raw_mu: nn.Parameter | None = None
         if estimate_mu:
             self.raw_mu = nn.Parameter(torch.tensor(0.0, dtype=torch.float64))
+
+    def standardise_with(self, X: torch.Tensor) -> None:
+        """Use the mean and scale of *X* for all later inputs.
+
+        Columns that are constant up to rounding errors keep the scale 1.
+        """
+        spread = X.amax(dim=0) - X.amin(dim=0)
+        varies = spread > _MIN_RELATIVE_SPREAD * X.abs().amax(dim=0)
+        scale = X.std(dim=0, correction=0)
+        self.x_mean = X.mean(dim=0)
+        self.x_scale = torch.where(varies, scale, torch.ones_like(scale))
 
     def mu(self) -> torch.Tensor:
         """Location before truncation, bounded relative to sigma_u."""
@@ -113,7 +134,8 @@ class _FrontierNet(nn.Module):
         torch.Tensor
             Frontier predictions of shape ``(n,)``.
         """
-        result: torch.Tensor = self.net(x).squeeze(-1)
+        standardised = (x - self.x_mean) / self.x_scale
+        result: torch.Tensor = self.net(standardised).squeeze(-1)
         return result
 
 
@@ -291,7 +313,7 @@ class NNFrontierSFA(BaseSFAEstimator):
             line_search_fn="strong_wolfe",
         )
 
-        final_nll = float("inf")
+        previous_nll = float("inf")
         _REL_TOL = 1e-6
 
         for _ in range(self.finetune_epochs):
@@ -304,17 +326,19 @@ class NNFrontierSFA(BaseSFAEstimator):
                 nll.backward()  # type: ignore[no-untyped-call]
                 return nll
 
+            # step() returns the loss before the update.
             loss = optimizer.step(closure)  # type: ignore[no-untyped-call]
-            if loss is not None:
-                val = loss.detach() if isinstance(loss, torch.Tensor) else loss
-                current_nll = float(val)
-                # Convergence check: relative change in NLL
-                if abs(current_nll - final_nll) / (abs(final_nll) + 1e-10) < _REL_TOL:
-                    final_nll = current_nll
-                    break
-                final_nll = current_nll
+            current_nll = float(loss.detach())
+            change = abs(current_nll - previous_nll)
+            if change / (abs(previous_nll) + 1e-10) < _REL_TOL:
+                break
+            previous_nll = current_nll
 
-        return final_nll
+        with torch.no_grad():
+            nll = self._compute_nll(
+                y_t - net(X_t), net.log_sigma_v, net.log_sigma_u, net.mu()
+            )
+        return float(nll)
 
     def _fit_single(
         self,
@@ -331,6 +355,7 @@ class NNFrontierSFA(BaseSFAEstimator):
         """
         torch.manual_seed(seed)
         net = self._build_net(X_t.shape[1])
+        net.standardise_with(X_t)
 
         self._pretrain(net, X_t, y_t)
         self._init_sigmas(net, X_t, y_t)
@@ -361,6 +386,10 @@ class NNFrontierSFA(BaseSFAEstimator):
         """
         X_val, y_val = self._validate_data(X, y)
 
+        if self.n_inits < 1:
+            msg = f"n_inits must be at least 1, got {self.n_inits}."
+            raise ValueError(msg)
+
         X_t = torch.tensor(X_val, dtype=torch.float64)
         y_t = torch.tensor(y_val, dtype=torch.float64)
 
@@ -376,12 +405,15 @@ class NNFrontierSFA(BaseSFAEstimator):
 
         for i in range(self.n_inits):
             net, nll = self._fit_single(X_t, y_t, seed=base_seed + i)
-            if nll < best_nll:
+            if np.isfinite(nll) and nll < best_nll:
                 best_nll = nll
                 best_net = net
 
         if best_net is None:
-            msg = "No successful initialisation; check n_inits > 0."
+            msg = (
+                f"The log-likelihood is not finite for any of the {self.n_inits} "
+                "initialisations. Check y for extreme values, or increase n_inits."
+            )
             raise RuntimeError(msg)
 
         # Store fitted attributes
@@ -418,6 +450,10 @@ class NNFrontierSFA(BaseSFAEstimator):
         """
         self._check_fitted()
         X_arr = np.asarray(X, dtype=np.float64)
+        n_inputs = len(self._net.x_mean)
+        if X_arr.ndim != 2 or X_arr.shape[1] != n_inputs:
+            msg = f"X must have {n_inputs} inputs per row, got shape {X_arr.shape}."
+            raise ValueError(msg)
         X_t = torch.tensor(X_arr, dtype=torch.float64)
         with torch.no_grad():
             pred = self._net(X_t).numpy()
