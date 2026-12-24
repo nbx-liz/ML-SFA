@@ -4,8 +4,8 @@ Provides HalfNormal, TruncatedNormal, and Exponential distributions
 with JLMS (Jondrow et al., 1982) conditional moment formulas for
 estimating technical inefficiency from composed error residuals.
 
-Numerical stability is ensured via ``scipy.special.log_ndtr`` and
-Mills-ratio approximations for extreme values.
+Numerical stability is ensured via ``scipy.special.log_ndtr``,
+``scipy.special.erfcx`` and a tail series for extreme values.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import dataclasses
 from typing import Protocol, runtime_checkable
 
 import numpy as np
-from scipy.special import log_ndtr
+from scipy.special import erfcx, log_ndtr
 from scipy.stats import norm
 
 from ml_sfa._types import FloatArray
@@ -107,24 +107,34 @@ class InefficiencyDistribution(Protocol):
 
 
 # ---------------------------------------------------------------------------
-# Helper: numerically stable Mills ratio  phi(x) / Phi(x)
+# Helper: mean of a normal distribution truncated at zero
 # ---------------------------------------------------------------------------
 
+# Below this ratio, m + s * phi / Phi loses all digits to cancellation.
+_TAIL_RATIO = -100.0
 
-def _mills_ratio(x: FloatArray) -> FloatArray:
-    """Compute phi(x) / Phi(x) in a numerically stable way.
 
-    Uses ``log_ndtr`` to avoid log(0) for large negative *x*.
+def _truncated_mean(location: FloatArray, scale: float) -> FloatArray:
+    """Mean of ``N(location, scale^2)`` truncated to positive values.
+
+    Equals ``scale * (r + phi(r) / Phi(r))`` with ``r = location / scale``. The
+    ratio is computed from ``erfcx`` and, in the far left tail, the sum from its
+    asymptotic series ``1/t - 2/t^3 + 10/t^5`` with ``t = -r``.
 
     Args:
-        x: Input array.
+        location: Mean before truncation.
+        scale: Standard deviation before truncation (> 0).
 
     Returns:
-        Element-wise Mills ratio values.
+        Positive mean values.
     """
-    log_phi = -0.5 * (x * x + _LOG_2PI)
-    log_Phi = log_ndtr(x)
-    return np.exp(log_phi - log_Phi)  # type: ignore[no-any-return]
+    r = np.asarray(location, dtype=np.float64) / scale
+    near = np.maximum(r, _TAIL_RATIO)
+    body = near + np.sqrt(2.0 / np.pi) / erfcx(-near / np.sqrt(2.0))
+    t = -np.minimum(r, _TAIL_RATIO)
+    tail = (1.0 - 2.0 / t**2 + 10.0 / t**4) / t
+    result: FloatArray = scale * np.where(r > _TAIL_RATIO, body, tail)
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -187,11 +197,8 @@ class HalfNormal:
         """
         sigma_sq = sigma_v**2 + sigma_u**2
         mu_star = -epsilon * (sigma_u**2 / sigma_sq)
-        sigma_star = np.sqrt(sigma_u**2 * sigma_v**2 / sigma_sq)
-
-        ratio = mu_star / sigma_star
-        result = mu_star + sigma_star * _mills_ratio(ratio)
-        return np.maximum(result, 0.0)  # type: ignore[no-any-return]
+        sigma_star = sigma_u * (sigma_v / np.sqrt(sigma_sq))
+        return _truncated_mean(mu_star, sigma_star)
 
     def conditional_mode(
         self,
@@ -289,11 +296,8 @@ class TruncatedNormal:
         """
         sigma_sq = sigma_v**2 + sigma_u**2
         mu_star = (-epsilon * sigma_u**2 + self.mu * sigma_v**2) / sigma_sq
-        sigma_star = np.sqrt(sigma_u**2 * sigma_v**2 / sigma_sq)
-
-        ratio = mu_star / sigma_star
-        result = mu_star + sigma_star * _mills_ratio(ratio)
-        return np.maximum(result, 0.0)  # type: ignore[no-any-return]
+        sigma_star = sigma_u * (sigma_v / np.sqrt(sigma_sq))
+        return _truncated_mean(mu_star, sigma_star)
 
     def conditional_mode(
         self,
@@ -377,9 +381,7 @@ class Exponential:
             Non-negative conditional mean array.
         """
         mu_star = -epsilon - sigma_v**2 / sigma_u
-        ratio = mu_star / sigma_v
-        result = mu_star + sigma_v * _mills_ratio(ratio)
-        return np.maximum(result, 0.0)
+        return _truncated_mean(mu_star, sigma_v)
 
     def conditional_mode(
         self,

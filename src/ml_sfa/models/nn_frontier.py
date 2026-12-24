@@ -39,6 +39,9 @@ from ml_sfa.utils.distributions import (
 
 __all__ = ["NNFrontierSFA"]
 
+# Bound on mu / sigma_u, beyond which mu is not identified in practice.
+_MAX_MU_RATIO = 10.0
+
 # ---------------------------------------------------------------------------
 # Internal NN module
 # ---------------------------------------------------------------------------
@@ -55,6 +58,8 @@ class _FrontierNet(nn.Module):
         Hidden layer widths.
     monotonic : bool
         If ``True`` use ``MonotonicMLP``; otherwise a standard MLP.
+    estimate_mu : bool
+        If ``True`` add the location of the truncated-normal distribution.
     """
 
     def __init__(
@@ -62,6 +67,7 @@ class _FrontierNet(nn.Module):
         in_dim: int,
         hidden_dims: list[int],
         monotonic: bool = True,
+        estimate_mu: bool = False,
     ) -> None:
         super().__init__()
 
@@ -79,6 +85,16 @@ class _FrontierNet(nn.Module):
 
         self.log_sigma_v = nn.Parameter(torch.tensor(0.0, dtype=torch.float64))
         self.log_sigma_u = nn.Parameter(torch.tensor(0.0, dtype=torch.float64))
+        self.raw_mu: nn.Parameter | None = None
+        if estimate_mu:
+            self.raw_mu = nn.Parameter(torch.tensor(0.0, dtype=torch.float64))
+
+    def mu(self) -> torch.Tensor:
+        """Location before truncation, bounded relative to sigma_u."""
+        if self.raw_mu is None:
+            return torch.zeros((), dtype=torch.float64)
+        ratio = _MAX_MU_RATIO * torch.tanh(self.raw_mu / _MAX_MU_RATIO)
+        return ratio * torch.exp(self.log_sigma_u)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Predict frontier values.
@@ -131,6 +147,15 @@ class NNFrontierSFA(BaseSFAEstimator):
         Number of random initialisations (best log-likelihood wins).
     seed : int or None
         Random seed for reproducibility.
+
+    Attributes (set after ``fit``)
+    ----------
+    sigma_v_, sigma_u_ : float
+        Estimated scales of noise and inefficiency.
+    mu_ : float
+        Estimated location of the normal distribution before truncation. Set
+        only for ``inefficiency="truncated-normal"``. ``mu_ / sigma_u_`` is
+        limited to [-10, 10] because larger values are not identified.
     """
 
     # frontier param is fixed to "nn" for this class
@@ -171,7 +196,7 @@ class NNFrontierSFA(BaseSFAEstimator):
         if self.inefficiency == "half-normal":
             return HalfNormal()
         if self.inefficiency == "truncated-normal":
-            return TruncatedNormal(mu=0.0)
+            return TruncatedNormal(mu=self.mu_)
         if self.inefficiency == "exponential":
             return Exponential()
         msg = f"Unsupported inefficiency distribution: {self.inefficiency!r}"
@@ -182,6 +207,7 @@ class NNFrontierSFA(BaseSFAEstimator):
         epsilon: torch.Tensor,
         log_sigma_v: torch.Tensor,
         log_sigma_u: torch.Tensor,
+        mu: torch.Tensor,
     ) -> torch.Tensor:
         """Compute NLL for the configured distribution."""
         if self.inefficiency == "half-normal":
@@ -194,7 +220,7 @@ class NNFrontierSFA(BaseSFAEstimator):
             )
         if self.inefficiency == "truncated-normal":
             return sfa_nll_truncated_normal(
-                epsilon, log_sigma_v, log_sigma_u, mu=0.0, cost=self.cost
+                epsilon, log_sigma_v, log_sigma_u, mu=mu, cost=self.cost
             )
         msg = f"Unsupported: {self.inefficiency!r}"  # pragma: no cover
         raise ValueError(msg)  # pragma: no cover
@@ -205,6 +231,7 @@ class NNFrontierSFA(BaseSFAEstimator):
             in_dim=in_dim,
             hidden_dims=self.hidden_dims,
             monotonic=self.monotonic,
+            estimate_mu=self.inefficiency == "truncated-normal",
         ).double()
 
     def _init_sigmas(
@@ -267,7 +294,7 @@ class NNFrontierSFA(BaseSFAEstimator):
                 optimizer.zero_grad()
                 pred = net(X_t)
                 eps = y_t - pred
-                nll = self._compute_nll(eps, net.log_sigma_v, net.log_sigma_u)
+                nll = self._compute_nll(eps, net.log_sigma_v, net.log_sigma_u, net.mu())
                 nll.backward()  # type: ignore[no-untyped-call]
                 return nll
 
@@ -355,6 +382,8 @@ class NNFrontierSFA(BaseSFAEstimator):
         self._net = best_net
         self.sigma_v_ = float(torch.exp(best_net.log_sigma_v).item())
         self.sigma_u_ = float(torch.exp(best_net.log_sigma_u).item())
+        if self.inefficiency == "truncated-normal":
+            self.mu_ = float(best_net.mu().item())
         self.log_likelihood_ = -best_nll
         self.n_features_in_ = X_val.shape[1]
         self.is_fitted_ = True

@@ -1,0 +1,191 @@
+"""Regression tests for issue #23: wrong likelihoods and unstable JLMS.
+
+The reference values come from integrating ``f_v(eps + u) * f_u(u)`` over ``u``,
+so they do not share any formula with the implementation.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import numpy as np
+import pytest
+from scipy.integrate import quad
+from scipy.stats import expon, norm, truncnorm
+
+from ml_sfa.data.simulator import simulate_sfa
+from ml_sfa.models.parametric import (
+    ParametricSFA,
+    _nll_exponential,
+    _nll_half_normal,
+    _nll_truncated_normal,
+)
+from ml_sfa.utils.distributions import Exponential, HalfNormal, TruncatedNormal
+
+_SIGMA_V = 0.2
+_SIGMA_U = 0.4
+_PARAMS = np.array([0.0, np.log(_SIGMA_V), np.log(_SIGMA_U)])
+_EPSILON = np.array([-1.5, -0.3, 0.0, 0.4])
+
+
+def _pdf_u(dist: str, mu: float) -> Callable[[float], float]:
+    if dist == "exponential":
+        return lambda u: float(expon.pdf(u, scale=_SIGMA_U))
+    return lambda u: float(
+        truncnorm.pdf(u, -mu / _SIGMA_U, np.inf, loc=mu, scale=_SIGMA_U)
+    )
+
+
+def _integrate(dist: str, mu: float, eps: float, power: int) -> float:
+    pdf_u = _pdf_u(dist, mu)
+    value, _ = quad(
+        lambda u: u**power * float(norm.pdf(eps + u, scale=_SIGMA_V)) * pdf_u(u),
+        0.0,
+        8.0,
+        points=[max(-eps, 0.01), 0.5],
+        limit=200,
+    )
+    return float(value)
+
+
+_CASES = [
+    ("half-normal", 0.0),
+    ("exponential", 0.0),
+    ("truncated-normal", 0.0),
+    ("truncated-normal", 0.3),
+    ("truncated-normal", -0.3),
+]
+
+
+@pytest.mark.parametrize("cost", [False, True])
+@pytest.mark.parametrize(("dist", "mu"), _CASES)
+def test_numpy_likelihood_matches_integral(dist: str, mu: float, cost: bool) -> None:
+    """Each density equals the convolution of noise and inefficiency."""
+    Z = np.ones((1, 1))
+    for eps in _EPSILON:
+        y = np.array([-eps if cost else eps])
+        if dist == "half-normal":
+            nll = _nll_half_normal(_PARAMS, Z, y, cost)
+        elif dist == "exponential":
+            nll = _nll_exponential(_PARAMS, Z, y, cost)
+        else:
+            nll = _nll_truncated_normal(_PARAMS, Z, y, cost, mu)
+        assert np.exp(-nll) == pytest.approx(_integrate(dist, mu, eps, 0), rel=1e-6)
+
+
+@pytest.mark.parametrize("cost", [False, True])
+@pytest.mark.parametrize(("dist", "mu"), _CASES)
+def test_torch_likelihood_matches_integral(dist: str, mu: float, cost: bool) -> None:
+    """The PyTorch versions satisfy the same definition."""
+    torch = pytest.importorskip("torch")
+    from ml_sfa.models import _sfa_loss as loss
+
+    log_sigmas = (np.log(_SIGMA_V), np.log(_SIGMA_U))
+    for eps in _EPSILON:
+        t = torch.tensor([-eps if cost else eps], dtype=torch.float64)
+        if dist == "half-normal":
+            nll = loss.sfa_nll_half_normal(t, *log_sigmas, cost=cost)
+        elif dist == "exponential":
+            nll = loss.sfa_nll_exponential(t, *log_sigmas, cost=cost)
+        else:
+            nll = loss.sfa_nll_truncated_normal(t, *log_sigmas, mu=mu, cost=cost)
+        expected = _integrate(dist, mu, eps, 0)
+        assert np.exp(-float(nll)) == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize(("dist", "mu"), _CASES)
+def test_conditional_mean_matches_integral(dist: str, mu: float) -> None:
+    """JLMS is the mean of u given eps."""
+    model = {
+        "half-normal": HalfNormal(),
+        "exponential": Exponential(),
+        "truncated-normal": TruncatedNormal(mu=mu),
+    }[dist]
+    expected = [
+        _integrate(dist, mu, e, 1) / _integrate(dist, mu, e, 0) for e in _EPSILON
+    ]
+    result = model.conditional_mean(_EPSILON, _SIGMA_V, _SIGMA_U)
+    np.testing.assert_allclose(result, expected, rtol=1e-6)
+
+
+@pytest.mark.parametrize("sigma_u", [1e-3, 1e-5, 1e-8, 1e-20])
+def test_conditional_mean_vanishes_with_sigma_u(sigma_u: float) -> None:
+    """The mean tends to the prior mean when sigma_u is small."""
+    eps = np.array([-0.3, 0.0, 0.3])
+    exponential = Exponential().conditional_mean(eps, _SIGMA_V, sigma_u)
+    half_normal = HalfNormal().conditional_mean(eps, _SIGMA_V, sigma_u)
+    np.testing.assert_allclose(exponential, sigma_u, rtol=0.02)
+    np.testing.assert_allclose(half_normal, sigma_u * np.sqrt(2 / np.pi), rtol=0.02)
+
+
+@pytest.mark.parametrize("sigma_u", [1e-6, 1e-8, 1e-12])
+def test_exponential_likelihood_tends_to_normal(sigma_u: float) -> None:
+    """Without inefficiency the composed error is the noise."""
+    Z = np.ones((_EPSILON.size, 1))
+    params = np.array([0.0, np.log(_SIGMA_V), np.log(sigma_u)])
+    expected = -float(np.sum(norm.logpdf(_EPSILON, scale=_SIGMA_V)))
+    result = _nll_exponential(params, Z, _EPSILON, False)
+    assert result == pytest.approx(expected, abs=1e-3)
+
+    torch = pytest.importorskip("torch")
+    from ml_sfa.models._sfa_loss import sfa_nll_exponential
+
+    log_sv = torch.tensor(np.log(_SIGMA_V), requires_grad=True)
+    log_su = torch.tensor(np.log(sigma_u), requires_grad=True)
+    nll = sfa_nll_exponential(torch.tensor(_EPSILON), log_sv, log_su)
+    nll.backward()
+    assert float(nll.detach()) == pytest.approx(expected, abs=1e-3)
+    assert torch.isfinite(log_sv.grad)
+    assert torch.isfinite(log_su.grad)
+
+
+def _truncated_normal_sample(mu: float, *, cost: bool) -> tuple[np.ndarray, np.ndarray]:
+    ds = simulate_sfa(n_obs=20_000, n_inputs=2, sigma_v=0.1, seed=1, cost=cost)
+    frontier = ds.y - ds.v - (ds.u if cost else -ds.u)
+    u = truncnorm.rvs(-mu / 0.3, np.inf, loc=mu, scale=0.3, size=20_000, random_state=2)
+    return ds.X, frontier + ds.v + (u if cost else -u)
+
+
+@pytest.mark.parametrize("cost", [False, True])
+def test_parametric_recovers_mu(cost: bool) -> None:
+    """``mu`` is estimated and counted as a parameter."""
+    X, y = _truncated_normal_sample(0.5, cost=cost)
+    model = ParametricSFA(inefficiency="truncated-normal", cost=cost).fit(X, y)
+    assert model.mu_ == pytest.approx(0.5, abs=0.1)
+    assert model.sigma_u_ == pytest.approx(0.3, abs=0.05)
+    assert model.sigma_v_ == pytest.approx(0.1, abs=0.03)
+
+    half_normal = ParametricSFA(cost=cost).fit(X, y)
+    assert model.summary().n_params == half_normal.summary().n_params + 1
+    assert model.summary().aic < half_normal.summary().aic
+
+
+def test_truncated_normal_does_not_win_by_a_constant() -> None:
+    """On half-normal data the extra parameter gains little likelihood."""
+    ds = simulate_sfa(n_obs=1000, n_inputs=2, sigma_v=0.1, sigma_u=0.3, seed=3)
+    truncated = ParametricSFA(inefficiency="truncated-normal").fit(ds.X, ds.y)
+    half_normal = ParametricSFA().fit(ds.X, ds.y)
+    gain = truncated.log_likelihood() - half_normal.log_likelihood()
+    assert -1e-3 <= gain < 8.0
+
+
+def test_nn_estimates_mu() -> None:
+    """The neural model exposes and counts ``mu`` as well."""
+    pytest.importorskip("torch")
+    from ml_sfa.models.nn_frontier import NNFrontierSFA
+
+    ds = simulate_sfa(n_obs=100, n_inputs=2, sigma_v=0.1, sigma_u=0.3, seed=4)
+    settings = {
+        "monotonic": False,
+        "hidden_dims": [8],
+        "pretrain_epochs": 50,
+        "finetune_epochs": 3,
+        "n_inits": 1,
+        "seed": 0,
+    }
+    model = NNFrontierSFA("truncated-normal", **settings).fit(ds.X, ds.y)
+    half_normal = NNFrontierSFA("half-normal", **settings).fit(ds.X, ds.y)
+    assert np.isfinite(model.mu_)
+    assert model.mu_ != 0.0
+    assert not hasattr(half_normal, "mu_")
+    assert model.summary().n_params == half_normal.summary().n_params + 1

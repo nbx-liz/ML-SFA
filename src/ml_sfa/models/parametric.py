@@ -13,8 +13,8 @@ from __future__ import annotations
 from typing import Self
 
 import numpy as np
-from scipy.optimize import minimize
-from scipy.special import log_ndtr
+from scipy.optimize import OptimizeResult, minimize
+from scipy.special import erfcx, log_ndtr
 from scipy.stats import skew
 
 from ml_sfa._types import FloatArray, FrontierType, InefficiencyType
@@ -37,6 +37,9 @@ _LOG_2PI = float(np.log(2.0 * np.pi))
 
 # Clipping bounds for numerical stability
 _MIN_SIGMA = 1e-8
+# Bound on mu / sigma_u, beyond which mu is not identified in practice.
+_MAX_MU_RATIO = 10.0
+_MU_RATIO_STARTS = (0.0, 1.0, -1.0)
 _MAX_EXP_ARG = 20.0
 
 
@@ -209,11 +212,8 @@ def _nll_truncated_normal(
         -n * float(log_ndtr(mu / sigma_u))
         - n * np.log(sigma)
         + np.sum(log_ndtr(mu_star / sigma_star))
-        - np.sum(eps_adj**2) / (2.0 * sigma_sq)
-        + mu * np.sum(eps_adj) / sigma_sq
-        - 0.5 * n * mu**2 / sigma_sq
+        - np.sum((eps_adj + mu) ** 2) / (2.0 * sigma_sq)
         - 0.5 * n * _LOG_2PI
-        + 0.5 * n * np.log(2.0)
     )
     return -float(ll)
 
@@ -251,10 +251,15 @@ def _nll_exponential(
     eps_adj = epsilon if not cost else -epsilon
 
     n = len(y)
+    a = eps_adj / sigma_v + sigma_v / sigma_u
+    # For a > 0, a^2/2 + log Phi(-a) = log(erfcx(a / sqrt(2)) / 2) avoids the
+    # cancellation of two terms of order (sigma_v / sigma_u)^2.
+    upper = np.log(0.5 * erfcx(np.maximum(a, 0.0) / np.sqrt(2.0)))
+    lower = 0.5 * np.minimum(a, 0.0) ** 2 + log_ndtr(-np.minimum(a, 0.0))
     ll = (
         -n * np.log(sigma_u)
-        + n * sigma_v**2 / (2.0 * sigma_u**2)
-        + np.sum(log_ndtr(-eps_adj / sigma_v - sigma_v / sigma_u) + eps_adj / sigma_u)
+        - np.sum(eps_adj**2) / (2.0 * sigma_v**2)
+        + np.sum(np.where(a > 0.0, upper, lower))
     )
     return -float(ll)
 
@@ -294,6 +299,10 @@ class ParametricSFA(BaseSFAEstimator):
         Estimated noise standard deviation.
     sigma_u_ : float
         Estimated inefficiency scale parameter.
+    mu_ : float
+        Estimated location of the normal distribution before truncation. Set
+        only for ``inefficiency="truncated-normal"``. ``mu_ / sigma_u_`` is
+        limited to [-10, 10] because larger values are not identified.
     log_likelihood_ : float
         Maximised log-likelihood.
     n_features_in_ : int
@@ -328,7 +337,7 @@ class ParametricSFA(BaseSFAEstimator):
         if self.inefficiency == "half-normal":
             return HalfNormal()
         if self.inefficiency == "truncated-normal":
-            return TruncatedNormal(mu=0.0)
+            return TruncatedNormal(mu=self.mu_)
         if self.inefficiency == "exponential":
             return Exponential()
         msg = f"Unsupported inefficiency distribution: {self.inefficiency!r}"
@@ -342,7 +351,8 @@ class ParametricSFA(BaseSFAEstimator):
         Parameters
         ----------
         params : FloatArray
-            Packed parameter vector ``[beta, ln_sigma_v, ln_sigma_u]``.
+            Packed parameter vector ``[beta, ln_sigma_v, ln_sigma_u]``, followed
+            by ``mu / sigma_u`` for the truncated-normal distribution.
         Z : FloatArray
             Design matrix.
         y : FloatArray
@@ -356,7 +366,9 @@ class ParametricSFA(BaseSFAEstimator):
         if self.inefficiency == "half-normal":
             return _nll_half_normal(params, Z, y, self.cost)
         if self.inefficiency == "truncated-normal":
-            return _nll_truncated_normal(params, Z, y, self.cost, mu=0.0)
+            _, sigma_u = _unpack_sigmas(params, Z.shape[1])
+            mu = float(params[-1]) * sigma_u
+            return _nll_truncated_normal(params, Z, y, self.cost, mu=mu)
         if self.inefficiency == "exponential":
             return _nll_exponential(params, Z, y, self.cost)
 
@@ -432,6 +444,38 @@ class ParametricSFA(BaseSFAEstimator):
         result: FloatArray = y - Z @ self.coef_
         return result
 
+    def _optimise(
+        self, params0: FloatArray, Z: FloatArray, y: FloatArray
+    ) -> OptimizeResult:
+        """Minimise the negative log-likelihood from one starting point."""
+        bounds: list[tuple[float | None, float | None]] = [(None, None)] * len(params0)
+        if self.inefficiency == "truncated-normal":
+            bounds[-1] = (-_MAX_MU_RATIO, _MAX_MU_RATIO)
+
+        # Primary optimiser: L-BFGS-B
+        result = minimize(
+            self._neg_log_likelihood,
+            params0,
+            args=(Z, y),
+            method="L-BFGS-B",
+            bounds=bounds,
+            options={"maxiter": self.max_iter, "ftol": self.tol},
+        )
+
+        # Fallback: Nelder-Mead when L-BFGS-B fails to converge
+        if not result.success:
+            result_nm = minimize(
+                self._neg_log_likelihood,
+                params0,
+                args=(Z, y),
+                method="Nelder-Mead",
+                bounds=bounds,
+                options={"maxiter": self.max_iter * 2, "xatol": self.tol},
+            )
+            if result_nm.fun < result.fun:
+                result = result_nm
+        return result
+
     # -- public interface ---------------------------------------------------
 
     def fit(self, X: FloatArray, y: FloatArray) -> Self:
@@ -455,27 +499,15 @@ class ParametricSFA(BaseSFAEstimator):
         n_obs = X_val.shape[0]
 
         params0 = self._init_params(Z, y_val)
-
-        # Primary optimiser: L-BFGS-B
-        result = minimize(
-            self._neg_log_likelihood,
-            params0,
-            args=(Z, y_val),
-            method="L-BFGS-B",
-            options={"maxiter": self.max_iter, "ftol": self.tol},
-        )
-
-        # Fallback: Nelder-Mead when L-BFGS-B fails to converge
-        if not result.success:
-            result_nm = minimize(
-                self._neg_log_likelihood,
-                params0,
-                args=(Z, y_val),
-                method="Nelder-Mead",
-                options={"maxiter": self.max_iter * 2, "xatol": self.tol},
-            )
-            if result_nm.fun < result.fun:
-                result = result_nm
+        if self.inefficiency == "truncated-normal":
+            # The likelihood can have several maxima in mu.
+            candidates = [
+                self._optimise(np.append(params0, ratio), Z, y_val)
+                for ratio in _MU_RATIO_STARTS
+            ]
+            result = min(candidates, key=lambda r: float(r.fun))
+        else:
+            result = self._optimise(params0, Z, y_val)
 
         # Unpack results
         k = Z.shape[1]
@@ -484,6 +516,8 @@ class ParametricSFA(BaseSFAEstimator):
         self.sigma_u_ = float(
             np.exp(np.clip(result.x[k + 1], -_MAX_EXP_ARG, _MAX_EXP_ARG))
         )
+        if self.inefficiency == "truncated-normal":
+            self.mu_ = float(result.x[k + 2]) * self.sigma_u_
         self.log_likelihood_ = -float(result.fun)
         self.n_features_in_ = X_val.shape[1]
         self.is_fitted_ = True
@@ -617,6 +651,8 @@ class ParametricSFA(BaseSFAEstimator):
         self._check_fitted()
 
         n_params = len(self.coef_) + 2  # betas + sigma_v + sigma_u
+        if self.inefficiency == "truncated-normal":
+            n_params += 1  # mu
         n_obs = self._n_obs
         ll = self.log_likelihood_
 
