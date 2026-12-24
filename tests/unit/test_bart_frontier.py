@@ -241,8 +241,8 @@ class TestSummary:
         assert s.n_obs == 100
         assert s.n_params > 0
         assert isinstance(s.log_likelihood, float)
-        assert np.isfinite(s.aic)
-        assert np.isfinite(s.bic)
+        assert np.isnan(s.aic)  # not defined for a sum of trees (issue #25)
+        assert np.isnan(s.bic)
         assert s.sigma_v > 0
         assert s.sigma_u > 0
         assert s.mean_efficiency > 0

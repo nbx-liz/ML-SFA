@@ -7,6 +7,7 @@ observation, a kernel-weighted SFA MLE is solved using nearby observations.
 
 from __future__ import annotations
 
+from numbers import Real
 from typing import Self
 
 import numpy as np
@@ -70,6 +71,22 @@ def _nll_half_normal_weighted(
     return -float(np.sum(weights * ll_i))
 
 
+def _is_text(value: object, expected: str) -> bool:
+    """Compare with a string; arrays would compare element by element."""
+    return isinstance(value, str) and value == expected
+
+
+def _is_positive_finite(value: object) -> bool:
+    """Whether *value* is a real number that is a valid positive float."""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        return False
+    try:
+        number = float(value)
+    except OverflowError:  # integers beyond the range of float
+        return False
+    return 0.0 < number < float("inf")
+
+
 class KernelSFA(BaseSFAEstimator):
     """Local polynomial SFA estimator with kernel-weighted MLE.
 
@@ -84,11 +101,18 @@ class KernelSFA(BaseSFAEstimator):
     cost : bool
         If ``True``, estimate a cost frontier.
     bandwidth : float or str
-        Kernel bandwidth. ``"scott"`` uses Scott's rule.
+        Kernel bandwidth. ``"scott"`` uses Scott's rule. A positive number is
+        used for every input, in the units of ``X``.
     kernel : str
         Kernel function (only ``"gaussian"`` supported).
     seed : int or None
         Random seed for reproducibility.
+
+    Notes
+    -----
+    ``fit`` raises ``ValueError`` for unsupported parameter values.
+    ``log_likelihood`` is the sum of the local kernel-weighted likelihoods. It is
+    not the likelihood of a model, so ``summary`` reports ``nan`` for AIC and BIC.
     """
 
     _FRONTIER_TYPE = "kernel"
@@ -106,6 +130,29 @@ class KernelSFA(BaseSFAEstimator):
         self.bandwidth = bandwidth
         self.kernel = kernel
         self.seed = seed
+
+    def _check_params(self) -> None:
+        """Raise ``ValueError`` for parameter values that are not supported."""
+        if not _is_text(self.inefficiency, "half-normal"):
+            msg = (
+                f"KernelSFA does not support inefficiency={self.inefficiency!r}. "
+                "Only 'half-normal' is supported."
+            )
+            raise ValueError(msg)
+        if not _is_text(self.kernel, "gaussian"):
+            msg = (
+                f"KernelSFA does not support kernel={self.kernel!r}. "
+                "Only 'gaussian' is supported."
+            )
+            raise ValueError(msg)
+        if not _is_text(self.bandwidth, "scott") and not _is_positive_finite(
+            self.bandwidth
+        ):
+            msg = (
+                "bandwidth must be 'scott' or a positive finite number, "
+                f"got {self.bandwidth!r}."
+            )
+            raise ValueError(msg)
 
     def _compute_bandwidth(self, X: FloatArray) -> FloatArray:
         """Return bandwidth vector from the configured strategy."""
@@ -154,6 +201,17 @@ class KernelSFA(BaseSFAEstimator):
             method="L-BFGS-B",
             options={"maxiter": 200, "ftol": 1e-6},
         )
+        # A failed line search can end at a worse point than the start.
+        if not result.success:
+            result_nm = minimize(
+                _nll_half_normal_weighted,
+                params0,
+                args=(Z, y, weights, self.cost),
+                method="Nelder-Mead",
+                options={"maxiter": 2000, "xatol": 1e-6},
+            )
+            if result_nm.fun < result.fun:
+                result = result_nm
 
         sv_r = np.clip(result.x[k], -_MAX_EXP_ARG, _MAX_EXP_ARG)
         su_r = np.clip(result.x[k + 1], -_MAX_EXP_ARG, _MAX_EXP_ARG)
@@ -178,6 +236,7 @@ class KernelSFA(BaseSFAEstimator):
         Self
             The fitted estimator.
         """
+        self._check_params()
         X_val, y_val = self._validate_data(X, y)
         n, p = X_val.shape
         h = self._compute_bandwidth(X_val)
@@ -276,19 +335,16 @@ class KernelSFA(BaseSFAEstimator):
         self._check_fitted()
         p = self.n_features_in_
         # Effective DoF: n local fits × (p+3) params each.
-        # AIC/BIC are not directly comparable to parametric models.
         n_params_per_obs = p + 1 + 2
         n_params = self._n_obs * n_params_per_obs
         n_obs = self._n_obs
         ll = self.log_likelihood_
-        aic_val = -2.0 * ll + 2.0 * n_params
-        bic_val = -2.0 * ll + n_params * float(np.log(n_obs))
         return SFASummary(
             n_obs=n_obs,
             n_params=n_params,
             log_likelihood=ll,
-            aic=aic_val,
-            bic=bic_val,
+            aic=float("nan"),
+            bic=float("nan"),
             sigma_v=self.sigma_v_,
             sigma_u=self.sigma_u_,
             mean_efficiency=self._mean_efficiency,

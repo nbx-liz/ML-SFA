@@ -120,10 +120,10 @@ class TestSklearnCompat:
 
 
 class TestModelSelection:
-    """Test AIC/BIC consistency."""
+    """Test the likelihood-based diagnostics."""
 
-    def test_aic_bic_finite(self) -> None:
-        """AIC and BIC are finite values."""
+    def test_likelihood_finite_without_aic_bic(self) -> None:
+        """The likelihood is finite; AIC and BIC are not defined (issue #25)."""
         ds = simulate_sfa(
             n_obs=100,
             n_inputs=2,
@@ -136,5 +136,6 @@ class TestModelSelection:
         model = BARTFrontierSFA(n_trees=10, n_draws=50, n_tune=50, n_chains=1, seed=42)
         model.fit(ds.X, ds.y)
         s = model.summary()
-        assert np.isfinite(s.aic)
-        assert np.isfinite(s.bic)
+        assert np.isfinite(s.log_likelihood)
+        assert np.isnan(s.aic)
+        assert np.isnan(s.bic)

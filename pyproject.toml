@@ -96,7 +96,7 @@ warn_unused_configs = true
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["torch.*", "pymc.*", "pymc_bart.*", "statsmodels.*", "sklearn.*", "scipy.*"]
+module = ["torch.*", "pymc.*", "pymc_bart.*", "statsmodels.*", "sklearn.*", "scipy.*", "numba.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
