@@ -94,12 +94,40 @@ def test_input_units_do_not_matter(monotonic: bool) -> None:
     )
 
 
-def test_constant_input_column() -> None:
-    """A column without variation does not produce NaN."""
+@pytest.mark.parametrize("monotonic", [True, False])
+@pytest.mark.parametrize("constant", [7.0, 0.1, 0.0, 1e6 / 3.0])
+def test_constant_input_column(constant: float, monotonic: bool) -> None:
+    """A column without variation has no scale, also after rounding errors.
+
+    The standard deviation of a column of 0.1 is about 1e-17 and not zero, which
+    made predictions explode when the column changed later.
+    """
     ds = _data(2)
-    X = np.column_stack([ds.X, np.full(len(ds.X), 7.0)])
-    model = NNFrontierSFA(**_FAST).fit(X, ds.y)
+    X = np.column_stack([ds.X, np.full(len(ds.X), constant)])
+    model = NNFrontierSFA(**{**_FAST, "monotonic": monotonic}).fit(X, ds.y)
     assert np.all(np.isfinite(model.efficiency(X, ds.y)))
+    X_new = X + np.array([0.0, 0.0, 0.1])
+    assert np.max(np.abs(model.predict(X_new) - model.predict(X))) < 1.0
+
+
+@pytest.mark.parametrize("n_columns", [1, 3])
+def test_wrong_number_of_inputs_raises(n_columns: int) -> None:
+    """One column would otherwise be broadcast to all inputs."""
+    ds = _data(1)
+    model = NNFrontierSFA(**_FAST).fit(ds.X, ds.y)
+    with pytest.raises(ValueError, match="2 inputs"):
+        model.predict(np.ones((len(ds.y), n_columns)))
+
+
+def test_failed_refit_keeps_the_fitted_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The network and the input statistics belong together."""
+    ds = _data(1)
+    model = NNFrontierSFA(**_FAST).fit(ds.X, ds.y)
+    before = model.predict(ds.X)
+    monkeypatch.setattr(NNFrontierSFA, "_finetune", lambda *_: float("nan"))
+    with pytest.raises(RuntimeError, match="not finite"):
+        model.fit(ds.X * 10.0 + 5.0, ds.y)
+    np.testing.assert_array_equal(model.predict(ds.X), before)
 
 
 def test_reported_likelihood_belongs_to_the_fitted_parameters() -> None:

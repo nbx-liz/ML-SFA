@@ -47,6 +47,10 @@ __all__ = ["NNFrontierSFA"]
 # ---------------------------------------------------------------------------
 
 
+# Spread of an input relative to its size, below which it counts as constant.
+_MIN_RELATIVE_SPREAD = 1e-10
+
+
 def _bounded(log_sigma: torch.Tensor) -> torch.Tensor:
     """Limit a log scale to the range used by ``ParametricSFA``."""
     return log_sigma.clamp(-MAX_LOG_SIGMA, MAX_LOG_SIGMA)
@@ -66,6 +70,9 @@ class _FrontierNet(nn.Module):
     estimate_mu : bool
         If ``True`` add the location of the truncated-normal distribution.
     """
+
+    x_mean: torch.Tensor
+    x_scale: torch.Tensor
 
     def __init__(
         self,
@@ -90,9 +97,22 @@ class _FrontierNet(nn.Module):
 
         self.log_sigma_v = nn.Parameter(torch.tensor(0.0, dtype=torch.float64))
         self.log_sigma_u = nn.Parameter(torch.tensor(0.0, dtype=torch.float64))
+        self.register_buffer("x_mean", torch.zeros(in_dim, dtype=torch.float64))
+        self.register_buffer("x_scale", torch.ones(in_dim, dtype=torch.float64))
         self.raw_mu: nn.Parameter | None = None
         if estimate_mu:
             self.raw_mu = nn.Parameter(torch.tensor(0.0, dtype=torch.float64))
+
+    def standardise_with(self, X: torch.Tensor) -> None:
+        """Use the mean and scale of *X* for all later inputs.
+
+        Columns that are constant up to rounding errors keep the scale 1.
+        """
+        spread = X.amax(dim=0) - X.amin(dim=0)
+        varies = spread > _MIN_RELATIVE_SPREAD * X.abs().amax(dim=0)
+        scale = X.std(dim=0, correction=0)
+        self.x_mean = X.mean(dim=0)
+        self.x_scale = torch.where(varies, scale, torch.ones_like(scale))
 
     def mu(self) -> torch.Tensor:
         """Location before truncation, bounded relative to sigma_u."""
@@ -114,7 +134,8 @@ class _FrontierNet(nn.Module):
         torch.Tensor
             Frontier predictions of shape ``(n,)``.
         """
-        result: torch.Tensor = self.net(x).squeeze(-1)
+        standardised = (x - self.x_mean) / self.x_scale
+        result: torch.Tensor = self.net(standardised).squeeze(-1)
         return result
 
 
@@ -241,10 +262,6 @@ class NNFrontierSFA(BaseSFAEstimator):
             estimate_mu=self.inefficiency == "truncated-normal",
         ).double()
 
-    def _to_network_input(self, X: FloatArray) -> torch.Tensor:
-        """Standardise with the statistics of the training inputs."""
-        return torch.tensor((X - self._x_mean) / self._x_scale, dtype=torch.float64)
-
     def _init_sigmas(
         self, net: _FrontierNet, X_t: torch.Tensor, y_t: torch.Tensor
     ) -> None:
@@ -338,6 +355,7 @@ class NNFrontierSFA(BaseSFAEstimator):
         """
         torch.manual_seed(seed)
         net = self._build_net(X_t.shape[1])
+        net.standardise_with(X_t)
 
         self._pretrain(net, X_t, y_t)
         self._init_sigmas(net, X_t, y_t)
@@ -372,10 +390,7 @@ class NNFrontierSFA(BaseSFAEstimator):
             msg = f"n_inits must be at least 1, got {self.n_inits}."
             raise ValueError(msg)
 
-        self._x_mean = X_val.mean(axis=0)
-        x_scale = X_val.std(axis=0)
-        self._x_scale = np.where(x_scale > 0.0, x_scale, 1.0)
-        X_t = self._to_network_input(X_val)
+        X_t = torch.tensor(X_val, dtype=torch.float64)
         y_t = torch.tensor(y_val, dtype=torch.float64)
 
         if self.seed is not None:
@@ -435,7 +450,11 @@ class NNFrontierSFA(BaseSFAEstimator):
         """
         self._check_fitted()
         X_arr = np.asarray(X, dtype=np.float64)
-        X_t = self._to_network_input(X_arr)
+        n_inputs = len(self._net.x_mean)
+        if X_arr.ndim != 2 or X_arr.shape[1] != n_inputs:
+            msg = f"X must have {n_inputs} inputs per row, got shape {X_arr.shape}."
+            raise ValueError(msg)
+        X_t = torch.tensor(X_arr, dtype=torch.float64)
         with torch.no_grad():
             pred = self._net(X_t).numpy()
         return pred  # type: ignore[no-any-return]
