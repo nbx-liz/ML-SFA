@@ -30,7 +30,8 @@ are available. The Git hook runs Ruff on staged Python files.
 
 ## Quality gates
 
-`make ci` runs the checks that CI requires:
+`make ci` runs these checks. CI also builds the package and tests its
+installation:
 
 | Command | Check |
 |---|---|
@@ -39,7 +40,8 @@ are available. The Git hook runs Ruff on staged Python files.
 | `make typecheck` | mypy in strict mode |
 | `make test` | pytest with at least 80% coverage |
 
-Tests marked `slow` are skipped by default. `uv run pytest -m ""` runs all.
+Mark tests that take minutes with `slow`; they are skipped by default, and
+`uv run pytest -m ""` runs them too.
 
 ## Tests
 

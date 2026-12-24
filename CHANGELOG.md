@@ -19,9 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `NNFrontierSFA` standardises its inputs internally, so results differ from
   v0.1.0 for both values of `monotonic`. (#22)
 - `KernelSFA` raises `ValueError` for values of `inefficiency`, `kernel` and
-  `bandwidth` that it does not support. It ignored them before. (#24)
-- `BARTFrontierSFA` raises `NotImplementedError` for
-  `inefficiency="truncated-normal"`. (#25)
+  `bandwidth` that it does not support. It ignored `inefficiency` and `kernel`
+  before. (#24)
+- `BARTFrontierSFA` raises `ValueError` for `inefficiency="truncated-normal"`,
+  and its `credible_interval` raises `NotImplementedError` for data other than
+  the training data. (#25)
 - `KernelSFA` and `BARTFrontierSFA` report `nan` for AIC and BIC, which are not
   defined for them. (#24, #25)
 
