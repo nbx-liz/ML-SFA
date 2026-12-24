@@ -8,8 +8,9 @@ Two-phase optimisation:
 1. **MSE pre-training** — warm-start the NN weights with Adam.
 2. **SFA fine-tuning** — switch to the SFA NLL loss with L-BFGS.
 
-Monotonicity (∂f/∂x_j ≥ 0) can be enforced architecturally via
-``MonotonicMLP`` (non-negative weights through softplus transform).
+Inputs are standardised internally.  Monotonicity (∂f/∂x_j ≥ 0) can be
+enforced architecturally via ``MonotonicMLP`` (non-negative weights with
+convex and concave units).
 
 Requires ``torch`` (install via ``pip install ml-sfa[nn]``).
 """
@@ -240,6 +241,10 @@ class NNFrontierSFA(BaseSFAEstimator):
             estimate_mu=self.inefficiency == "truncated-normal",
         ).double()
 
+    def _to_network_input(self, X: FloatArray) -> torch.Tensor:
+        """Standardise with the statistics of the training inputs."""
+        return torch.tensor((X - self._x_mean) / self._x_scale, dtype=torch.float64)
+
     def _init_sigmas(
         self, net: _FrontierNet, X_t: torch.Tensor, y_t: torch.Tensor
     ) -> None:
@@ -291,7 +296,7 @@ class NNFrontierSFA(BaseSFAEstimator):
             line_search_fn="strong_wolfe",
         )
 
-        final_nll = float("inf")
+        previous_nll = float("inf")
         _REL_TOL = 1e-6
 
         for _ in range(self.finetune_epochs):
@@ -304,17 +309,19 @@ class NNFrontierSFA(BaseSFAEstimator):
                 nll.backward()  # type: ignore[no-untyped-call]
                 return nll
 
+            # step() returns the loss before the update.
             loss = optimizer.step(closure)  # type: ignore[no-untyped-call]
-            if loss is not None:
-                val = loss.detach() if isinstance(loss, torch.Tensor) else loss
-                current_nll = float(val)
-                # Convergence check: relative change in NLL
-                if abs(current_nll - final_nll) / (abs(final_nll) + 1e-10) < _REL_TOL:
-                    final_nll = current_nll
-                    break
-                final_nll = current_nll
+            current_nll = float(loss.detach())
+            change = abs(current_nll - previous_nll)
+            if change / (abs(previous_nll) + 1e-10) < _REL_TOL:
+                break
+            previous_nll = current_nll
 
-        return final_nll
+        with torch.no_grad():
+            nll = self._compute_nll(
+                y_t - net(X_t), net.log_sigma_v, net.log_sigma_u, net.mu()
+            )
+        return float(nll)
 
     def _fit_single(
         self,
@@ -361,7 +368,14 @@ class NNFrontierSFA(BaseSFAEstimator):
         """
         X_val, y_val = self._validate_data(X, y)
 
-        X_t = torch.tensor(X_val, dtype=torch.float64)
+        if self.n_inits < 1:
+            msg = f"n_inits must be at least 1, got {self.n_inits}."
+            raise ValueError(msg)
+
+        self._x_mean = X_val.mean(axis=0)
+        x_scale = X_val.std(axis=0)
+        self._x_scale = np.where(x_scale > 0.0, x_scale, 1.0)
+        X_t = self._to_network_input(X_val)
         y_t = torch.tensor(y_val, dtype=torch.float64)
 
         if self.seed is not None:
@@ -376,12 +390,15 @@ class NNFrontierSFA(BaseSFAEstimator):
 
         for i in range(self.n_inits):
             net, nll = self._fit_single(X_t, y_t, seed=base_seed + i)
-            if nll < best_nll:
+            if np.isfinite(nll) and nll < best_nll:
                 best_nll = nll
                 best_net = net
 
         if best_net is None:
-            msg = "No successful initialisation; check n_inits > 0."
+            msg = (
+                f"The log-likelihood is not finite for any of the {self.n_inits} "
+                "initialisations. Check y for extreme values, or increase n_inits."
+            )
             raise RuntimeError(msg)
 
         # Store fitted attributes
@@ -418,7 +435,7 @@ class NNFrontierSFA(BaseSFAEstimator):
         """
         self._check_fitted()
         X_arr = np.asarray(X, dtype=np.float64)
-        X_t = torch.tensor(X_arr, dtype=torch.float64)
+        X_t = self._to_network_input(X_arr)
         with torch.no_grad():
             pred = self._net(X_t).numpy()
         return pred  # type: ignore[no-any-return]
