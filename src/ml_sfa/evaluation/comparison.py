@@ -62,9 +62,8 @@ def _compute_true_frontier(ds: SFADataset) -> FloatArray:
     """Recover the deterministic frontier from dataset components.
 
     ``true_frontier = y - v + u`` (production) or ``y - v - u`` (cost).
-    Since we have ``y = frontier + v - u`` for production, frontier = y - v + u.
     """
-    return ds.y - ds.v + ds.u
+    return ds.y - ds.v - ds.u if ds.cost else ds.y - ds.v + ds.u
 
 
 def compare_models(
