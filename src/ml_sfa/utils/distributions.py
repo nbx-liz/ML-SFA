@@ -106,6 +106,11 @@ class InefficiencyDistribution(Protocol):
         ...
 
 
+# Bound on mu / sigma_u, beyond which mu is not identified in practice.
+MAX_MU_RATIO = 10.0
+# Bound on |log(sigma)|, which keeps squares and ratios of scales finite.
+MAX_LOG_SIGMA = 20.0
+
 # ---------------------------------------------------------------------------
 # Helper: mean of a normal distribution truncated at zero
 # ---------------------------------------------------------------------------

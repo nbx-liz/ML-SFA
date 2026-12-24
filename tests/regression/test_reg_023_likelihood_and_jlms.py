@@ -135,8 +135,9 @@ def test_exponential_likelihood_tends_to_normal(sigma_u: float) -> None:
     nll = sfa_nll_exponential(torch.tensor(_EPSILON), log_sv, log_su)
     nll.backward()
     assert float(nll.detach()) == pytest.approx(expected, abs=1e-3)
-    assert torch.isfinite(log_sv.grad)
-    assert torch.isfinite(log_su.grad)
+    normal_grad = _EPSILON.size - np.sum(_EPSILON**2) / _SIGMA_V**2
+    assert float(log_sv.grad) == pytest.approx(normal_grad, rel=1e-3)
+    assert float(log_su.grad) == pytest.approx(0.0, abs=1e-3)
 
 
 @pytest.mark.parametrize(
@@ -178,6 +179,50 @@ def test_exponential_fit_with_little_noise() -> None:
     assert model.log_likelihood() == pytest.approx(228.25, abs=1.0)
 
 
+@pytest.mark.parametrize("ratio", [0.5, 5.0, 99.0, 101.0, 1e4, 1e8])
+def test_exponential_gradient_matches_mills_ratio(ratio: float) -> None:
+    """Autograd through ``log(erfcx(x))`` is wrong for a large argument."""
+    torch = pytest.importorskip("torch")
+    from ml_sfa.models._sfa_loss import sfa_nll_exponential
+
+    log_su = torch.tensor(-np.log(ratio), dtype=torch.float64, requires_grad=True)
+    log_sv = torch.tensor(0.0, dtype=torch.float64)
+    sfa_nll_exponential(torch.zeros(1, dtype=torch.float64), log_sv, log_su).backward()
+    # With eps = 0 and sigma_v = 1 the gradient is 1 - r * (m(r) - r), where
+    # m(r) = phi(r) / Phi(-r). Its series for large r is 2 / r^2 - 10 / r^4.
+    if ratio < 50.0:
+        expected = 1.0 - ratio * (norm.pdf(ratio) / norm.sf(ratio) - ratio)
+    else:
+        expected = 2.0 / ratio**2 - 10.0 / ratio**4
+    assert float(log_su.grad) == pytest.approx(expected, rel=1e-6, abs=1e-10)
+
+
+@pytest.mark.parametrize("seed", [17, 21, 38, 43])
+def test_nn_exponential_fit_with_little_inefficiency(seed: int) -> None:
+    """Wrong gradients drove sigma_u to zero and the fit failed."""
+    pytest.importorskip("torch")
+    from ml_sfa.models.nn_frontier import NNFrontierSFA
+
+    ds = simulate_sfa(
+        n_obs=100,
+        n_inputs=2,
+        sigma_v=0.3,
+        sigma_u=0.01,
+        inefficiency_dist="exponential",
+        seed=seed,
+    )
+    model = NNFrontierSFA(
+        "exponential",
+        monotonic=False,
+        hidden_dims=[4],
+        pretrain_epochs=100,
+        n_inits=1,
+        seed=seed,
+    ).fit(ds.X, ds.y)
+    assert model.sigma_u_ > 0.0
+    assert np.all(np.isfinite(model.efficiency(ds.X, ds.y)))
+
+
 def _truncated_normal_sample(mu: float, *, cost: bool) -> tuple[np.ndarray, np.ndarray]:
     ds = simulate_sfa(n_obs=20_000, n_inputs=2, sigma_v=0.1, seed=1, cost=cost)
     frontier = ds.y - ds.v - (ds.u if cost else -ds.u)
@@ -212,6 +257,59 @@ def test_truncated_normal_does_not_win_by_a_constant() -> None:
     half_normal = ParametricSFA().fit(ds.X, ds.y)
     gain = truncated.log_likelihood() - half_normal.log_likelihood()
     assert -1e-3 <= gain < 8.0
+
+
+def test_several_starts_are_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A single start ends in a worse maximum for this sample."""
+    ds = simulate_sfa(
+        n_obs=1000,
+        n_inputs=2,
+        sigma_v=0.01,
+        sigma_u=0.3,
+        inefficiency_dist="exponential",
+        seed=7,
+    )
+    model = ParametricSFA(inefficiency="truncated-normal").fit(ds.X, ds.y)
+    monkeypatch.setattr("ml_sfa.models.parametric._MU_RATIO_STARTS", (0.0,))
+    single = ParametricSFA(inefficiency="truncated-normal").fit(ds.X, ds.y)
+    assert model.log_likelihood() > single.log_likelihood() + 10.0
+
+
+@pytest.mark.parametrize("log_sigma_u", [-180.0, -800.0, 800.0])
+@pytest.mark.parametrize("dist", ["half-normal", "truncated-normal", "exponential"])
+def test_nn_gradients_survive_extreme_scales(dist: str, log_sigma_u: float) -> None:
+    """A long optimiser step must not turn the parameters into NaN."""
+    torch = pytest.importorskip("torch")
+    from ml_sfa.models.nn_frontier import NNFrontierSFA, _FrontierNet
+
+    net = _FrontierNet(2, [4], estimate_mu=dist == "truncated-normal").double()
+    with torch.no_grad():
+        net.log_sigma_u.fill_(log_sigma_u)
+    X = torch.ones((3, 2), dtype=torch.float64)
+    nll = NNFrontierSFA(
+        dist
+    )._compute_nll(  # type: ignore[arg-type]
+        torch.tensor(_EPSILON[:3]) - net(X),
+        net.log_sigma_v,
+        net.log_sigma_u,
+        net.mu(),
+    )
+    nll.backward()
+    assert torch.isfinite(nll)
+    assert all(torch.all(torch.isfinite(p.grad)) for p in net.parameters())
+
+
+def test_nn_mu_ratio_is_bounded() -> None:
+    """The neural model has the same limit as the parametric one."""
+    torch = pytest.importorskip("torch")
+    from ml_sfa.models.nn_frontier import _FrontierNet
+
+    net = _FrontierNet(2, [4], estimate_mu=True)
+    for raw in (-1e6, 1e6):
+        with torch.no_grad():
+            net.raw_mu.fill_(raw)
+            ratio = float(net.mu() / torch.exp(net.log_sigma_u))
+        assert ratio == pytest.approx(np.sign(raw) * 10.0)
 
 
 def test_mu_ratio_is_bounded() -> None:

@@ -31,6 +31,8 @@ from ml_sfa.models._sfa_loss import (
 from ml_sfa.models.base import BaseSFAEstimator, SFASummary
 from ml_sfa.utils.constraints import MonotonicMLP
 from ml_sfa.utils.distributions import (
+    MAX_LOG_SIGMA,
+    MAX_MU_RATIO,
     Exponential,
     HalfNormal,
     InefficiencyDistribution,
@@ -39,12 +41,14 @@ from ml_sfa.utils.distributions import (
 
 __all__ = ["NNFrontierSFA"]
 
-# Bound on mu / sigma_u, beyond which mu is not identified in practice.
-_MAX_MU_RATIO = 10.0
-
 # ---------------------------------------------------------------------------
 # Internal NN module
 # ---------------------------------------------------------------------------
+
+
+def _bounded(log_sigma: torch.Tensor) -> torch.Tensor:
+    """Limit a log scale to the range used by ``ParametricSFA``."""
+    return log_sigma.clamp(-MAX_LOG_SIGMA, MAX_LOG_SIGMA)
 
 
 class _FrontierNet(nn.Module):
@@ -93,8 +97,8 @@ class _FrontierNet(nn.Module):
         """Location before truncation, bounded relative to sigma_u."""
         if self.raw_mu is None:
             return torch.zeros((), dtype=torch.float64)
-        ratio = _MAX_MU_RATIO * torch.tanh(self.raw_mu / _MAX_MU_RATIO)
-        return ratio * torch.exp(self.log_sigma_u)
+        ratio = MAX_MU_RATIO * torch.tanh(self.raw_mu / MAX_MU_RATIO)
+        return ratio * torch.exp(_bounded(self.log_sigma_u))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Predict frontier values.
@@ -210,6 +214,8 @@ class NNFrontierSFA(BaseSFAEstimator):
         mu: torch.Tensor,
     ) -> torch.Tensor:
         """Compute NLL for the configured distribution."""
+        log_sigma_v = _bounded(log_sigma_v)
+        log_sigma_u = _bounded(log_sigma_u)
         if self.inefficiency == "half-normal":
             return sfa_nll_half_normal(
                 epsilon, log_sigma_v, log_sigma_u, cost=self.cost
@@ -380,8 +386,8 @@ class NNFrontierSFA(BaseSFAEstimator):
 
         # Store fitted attributes
         self._net = best_net
-        self.sigma_v_ = float(torch.exp(best_net.log_sigma_v).item())
-        self.sigma_u_ = float(torch.exp(best_net.log_sigma_u).item())
+        self.sigma_v_ = float(torch.exp(_bounded(best_net.log_sigma_v)).item())
+        self.sigma_u_ = float(torch.exp(_bounded(best_net.log_sigma_u)).item())
         if self.inefficiency == "truncated-normal":
             self.mu_ = float(best_net.mu().item())
         elif hasattr(self, "mu_"):

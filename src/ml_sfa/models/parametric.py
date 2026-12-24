@@ -20,6 +20,8 @@ from scipy.stats import skew
 from ml_sfa._types import FloatArray, FrontierType, InefficiencyType
 from ml_sfa.models.base import BaseSFAEstimator, SFASummary
 from ml_sfa.utils.distributions import (
+    MAX_LOG_SIGMA,
+    MAX_MU_RATIO,
     Exponential,
     HalfNormal,
     InefficiencyDistribution,
@@ -37,10 +39,7 @@ _LOG_2PI = float(np.log(2.0 * np.pi))
 
 # Clipping bounds for numerical stability
 _MIN_SIGMA = 1e-8
-# Bound on mu / sigma_u, beyond which mu is not identified in practice.
-_MAX_MU_RATIO = 10.0
 _MU_RATIO_STARTS = (0.0, 1.0, -1.0)
-_MAX_EXP_ARG = 20.0
 
 
 # ---------------------------------------------------------------------------
@@ -113,8 +112,8 @@ def _unpack_sigmas(params: FloatArray, k: int) -> tuple[float, float]:
     tuple[float, float]
         ``(sigma_v, sigma_u)`` both clipped to ``[MIN_SIGMA, inf)``.
     """
-    sv = float(np.exp(np.clip(params[k], -_MAX_EXP_ARG, _MAX_EXP_ARG)))
-    su = float(np.exp(np.clip(params[k + 1], -_MAX_EXP_ARG, _MAX_EXP_ARG)))
+    sv = float(np.exp(np.clip(params[k], -MAX_LOG_SIGMA, MAX_LOG_SIGMA)))
+    su = float(np.exp(np.clip(params[k + 1], -MAX_LOG_SIGMA, MAX_LOG_SIGMA)))
     return max(sv, _MIN_SIGMA), max(su, _MIN_SIGMA)
 
 
@@ -453,7 +452,7 @@ class ParametricSFA(BaseSFAEstimator):
         """Minimise the negative log-likelihood from one starting point."""
         bounds: list[tuple[float | None, float | None]] = [(None, None)] * len(params0)
         if self.inefficiency == "truncated-normal":
-            bounds[-1] = (-_MAX_MU_RATIO, _MAX_MU_RATIO)
+            bounds[-1] = (-MAX_MU_RATIO, MAX_MU_RATIO)
 
         # Primary optimiser: L-BFGS-B
         result = minimize(
@@ -515,9 +514,11 @@ class ParametricSFA(BaseSFAEstimator):
         # Unpack results
         k = Z.shape[1]
         self.coef_ = result.x[:k].copy()
-        self.sigma_v_ = float(np.exp(np.clip(result.x[k], -_MAX_EXP_ARG, _MAX_EXP_ARG)))
+        self.sigma_v_ = float(
+            np.exp(np.clip(result.x[k], -MAX_LOG_SIGMA, MAX_LOG_SIGMA))
+        )
         self.sigma_u_ = float(
-            np.exp(np.clip(result.x[k + 1], -_MAX_EXP_ARG, _MAX_EXP_ARG))
+            np.exp(np.clip(result.x[k + 1], -MAX_LOG_SIGMA, MAX_LOG_SIGMA))
         )
         if self.inefficiency == "truncated-normal":
             self.mu_ = float(result.x[k + 2]) * self.sigma_u_

@@ -23,6 +23,7 @@ __all__ = [
 
 _LOG_2_OVER_PI = math.log(2.0 / math.pi)
 _LOG_2PI = math.log(2.0 * math.pi)
+_ERFCX_SERIES_START = 100.0
 
 
 def sfa_nll_half_normal(
@@ -69,6 +70,24 @@ def sfa_nll_half_normal(
     return -ll
 
 
+def _log_half_erfcx(a: torch.Tensor) -> torch.Tensor:
+    """Return ``log(erfcx(a / sqrt(2)) / 2)`` for ``a >= 0``.
+
+    The derivative that autograd uses for ``erfcx`` subtracts two nearly equal
+    numbers when ``a`` is large, so the asymptotic series is used there.
+    """
+    near = a.clamp(max=_ERFCX_SERIES_START)
+    body = torch.log(0.5 * torch.special.erfcx(near / math.sqrt(2.0)))
+    far = a.clamp(min=_ERFCX_SERIES_START)
+    r = far**-2
+    tail = (
+        -torch.log(far)
+        - 0.5 * _LOG_2PI
+        + torch.log1p(r * (-1.0 + r * (3.0 + r * (-15.0 + 105.0 * r))))
+    )
+    return torch.where(a > _ERFCX_SERIES_START, tail, body)
+
+
 def sfa_nll_exponential(
     epsilon: torch.Tensor,
     log_sigma_v: float | torch.Tensor,
@@ -104,9 +123,7 @@ def sfa_nll_exponential(
     # Both forms are equal. The usual one (lower) loses its digits for small
     # sigma_u, where a is large; the one with erfcx for small sigma_v, where a
     # is very negative. Clamping keeps the gradient of the unused form finite.
-    upper = torch.log(
-        0.5 * torch.special.erfcx(a.clamp(min=0.0) / math.sqrt(2.0))
-    ) - eps_adj**2 / (2.0 * sigma_v**2)
+    upper = _log_half_erfcx(a.clamp(min=0.0)) - eps_adj**2 / (2.0 * sigma_v**2)
     lower = (
         sigma_v**2 / (2.0 * sigma_u**2)
         + eps_adj / sigma_u
