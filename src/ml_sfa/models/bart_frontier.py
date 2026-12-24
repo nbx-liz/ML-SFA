@@ -20,6 +20,7 @@ import pymc_bart as pmb
 from scipy.special import log_ndtr
 
 from ml_sfa._types import FloatArray, InefficiencyType
+from ml_sfa.models._bart_rng import seeded_global_rngs
 from ml_sfa.models.base import BaseSFAEstimator, SFASummary
 from ml_sfa.utils.distributions import (
     Exponential,
@@ -55,7 +56,10 @@ class BARTFrontierSFA(BaseSFAEstimator):
     n_chains : int
         Number of MCMC chains.
     seed : int or None
-        Random seed for reproducibility.
+        Random seed for reproducibility. Fits with the same seed, data and
+        parameters give the same result in one environment, unless other
+        threads use the NumPy global RNG during ``fit``. ``fit`` restores the
+        NumPy global RNG state, but reseeds the numba RNG from OS entropy.
     """
 
     def __init__(
@@ -159,17 +163,13 @@ class BARTFrontierSFA(BaseSFAEstimator):
         X_val, y_val = self._validate_data(X, y)
         n_obs = X_val.shape[0]
 
-        model = self._build_model(X_val, y_val)
-
-        random_seed = self.seed
-
-        with model:
+        with seeded_global_rngs(self.seed), self._build_model(X_val, y_val):
             trace = pm.sample(
                 draws=self.n_draws,
                 tune=self.n_tune,
                 chains=self.n_chains,
                 cores=1,
-                random_seed=random_seed,
+                random_seed=self.seed,
                 progressbar=False,
             )
 
