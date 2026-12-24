@@ -67,8 +67,8 @@ def test_initial_output_does_not_grow_with_width(width: int) -> None:
 def test_default_model_is_competitive_with_translog() -> None:
     """Defaults stay close to the baseline on well-specified data.
 
-    The median is used because sigma_u can collapse to zero in single samples
-    (Waldman 1982). Seed 101 is such a sample and must still give finite values.
+    The median is used because single fits can end at sigma_u = 0, which is not
+    always the best solution (issue #34). Seed 101 is one; it must stay finite.
     """
     ratios = []
     for seed in range(100, 105):
