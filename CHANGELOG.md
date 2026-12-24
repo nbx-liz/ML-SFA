@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- LICENSE file, citation metadata, contribution guide, security policy and code
+  of conduct
+- README with tested examples, a model overview and known limitations
+
 ## [0.1.0] - 2026-03-22
 
 ### Added
