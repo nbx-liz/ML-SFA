@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `BARTFrontierSFA(seed=...)` now gives reproducible fits, including for
+  integer-valued inputs, and `fit` no longer changes the NumPy global RNG state.
+  Results for a given seed differ from v0.1.0. (#18)
+
 ## [0.1.0] - 2026-03-22
 
 ### Added
