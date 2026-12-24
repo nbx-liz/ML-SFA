@@ -128,14 +128,14 @@ NNフロンティアの場合も JLMS 公式自体は変わらない。
 
 **`ln Φ(x)` の計算:**
 
+`torch.special.log_ndtr` は値は正確だが、`x` が極端に負のとき勾配が誤り、
+無限大になることもある（#28）。そのため `_sfa_loss._log_ndtr` を使う。
+
 | `x` の範囲 | 計算方法 |
 |------------|---------|
-| `x > -5` | `torch.log(torch.special.ndtr(x))` で十分安定 |
-| `x < -5` | `torch.special.log_ndtr(x)` を使用（漸近展開ベース） |
-| 全範囲 | **`torch.special.log_ndtr(x)` を常に使用**（推奨） |
-
-PyTorch の `log_ndtr` は内部で `log(erfc(-x/√2)/2)` の漸近展開を用いて
-極端な負の値でも数値的に安定。
+| `x >= 0` | `torch.special.log_ndtr(x)` |
+| `-100 <= x < 0` | `-x²/2 + log(erfcx(-x/√2)/2)` |
+| `x < -100` | 同じ式で、`log(erfcx(·)/2)` を漸近級数で計算 |
 
 **逆ミルズ比のクリッピング:**
 ```python
@@ -171,7 +171,7 @@ mills = torch.clamp(mills, max=1e6)  # 発散防止
 |-----------|--------|------|
 | 隠れ層数 | 2 | 万能近似に十分。深すぎると過適合 |
 | 隠れ層幅 | 64, 32 | 入力次元の10倍程度。SFAの典型的入力(2-10次元)に対して十分 |
-| 活性化関数 | Softplus | 単調増加・微分可能。ReLU は微分不連続 |
+| 活性化関数 | Softplus。単調制約ありでは凸と凹を半分ずつ | 単調増加・微分可能。ReLU は微分不連続 |
 | 出力活性化 | なし (Linear) | フロンティア出力は非有界 |
 | ドロップアウト | なし | SFAの少〜中規模データでは正則化はL2で十分 |
 
@@ -193,11 +193,15 @@ class MonotonicMLP(nn.Module):
     def forward(self, x):
         for raw_w, bias in zip(self.raw_weights, self.biases):
             w = F.softplus(raw_w)      # W ≥ 0 を保証
-            x = F.softplus(x @ w + bias)  # 単調増加活性化
+            x = activation(x @ w + bias)  # 単調増加活性化（下記）
         return x
 ```
 
 原理: 非負重み + 単調増加活性化 の合成は単調増加（連鎖律）。
+
+活性化がすべて Softplus（凸）だと、ネットワーク全体も凸になり、収穫逓減を
+表せない（#22）。そのため `ConvexConcaveActivation` は、半分のユニットに
+`softplus(h)`、残りに凹の `-softplus(-h)` を使う。
 
 **方法 B: ペナルティベース（ソフト制約）**
 

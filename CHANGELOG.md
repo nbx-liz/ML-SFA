@@ -7,16 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- LICENSE file, citation metadata, contribution guide, security policy and code
+  of conduct
+- README with tested examples, a model overview and known limitations
+- `SFADataset.cost` records whether simulated data are cost data. (#27)
+
+### Changed
+
+- `NNFrontierSFA` standardises its inputs internally, so results differ from
+  v0.1.0 for both values of `monotonic`. (#22)
+- `KernelSFA` raises `ValueError` for values of `inefficiency`, `kernel` and
+  `bandwidth` that it does not support. It ignored `inefficiency` and `kernel`
+  before. (#24)
+- `BARTFrontierSFA` raises `ValueError` for `inefficiency="truncated-normal"`,
+  and its `credible_interval` raises `NotImplementedError` for data other than
+  the training data. (#25)
+- `KernelSFA` and `BARTFrontierSFA` report `nan` for AIC and BIC, which are not
+  defined for them. (#24, #25)
+
 ### Fixed
 
+- `NNFrontierSFA` with `monotonic=True` (the default) could only represent convex
+  frontiers, so efficiency estimates were far off. It now represents increasing
+  frontiers of any curvature. (#22)
+- `NNFrontierSFA` no longer fails on badly scaled data because of a wrong
+  gradient of `torch.special.log_ndtr`. (#28)
+- `NNFrontierSFA` no longer stops at zero inefficiency when another solution has
+  a higher likelihood. (#34)
 - `BARTFrontierSFA(seed=...)` now gives reproducible fits, including for
   integer-valued inputs, and `fit` no longer changes the NumPy global RNG state.
   Results for a given seed differ from v0.1.0. (#18)
+- `BARTFrontierSFA` reports the log-likelihood of the chosen inefficiency
+  distribution. It always used half-normal before. (#25)
 - `inefficiency="truncated-normal"` now estimates the location `mu_` in
   `ParametricSFA` and `NNFrontierSFA`. Its log-likelihood was too high, so AIC
   and BIC favoured it over half-normal. (#23)
 - The likelihood and the inefficiency estimates of the exponential model no
   longer lose precision when `sigma_u_` is close to zero. (#23)
+- `KernelSFA` retries local fits whose optimiser failed. One failed fit could
+  spoil the reported log-likelihood. (#24)
+- `compare_models` and `run_benchmark` compute `frontier_mse` correctly for cost
+  data. (#27)
 
 ## [0.1.0] - 2026-03-22
 
