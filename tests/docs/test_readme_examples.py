@@ -11,10 +11,12 @@ _README = Path(__file__).parents[2] / "README.md"
 _EXAMPLES = re.findall(r"^```python\n(.*?)^```$", _README.read_text(), re.M | re.S)
 
 
-def test_readme_has_examples() -> None:
-    """The extraction pattern still finds every Python block."""
-    assert len(_EXAMPLES) == _README.read_text().count("```python")
-    assert _EXAMPLES
+def test_every_python_block_is_run() -> None:
+    """No code block is written in a form that the extraction misses."""
+    fences = re.findall(r"^\s*(?:```+|~~~+).*$", _README.read_text(), re.M)
+    opening = [fence.strip() for fence in fences[::2]]
+    assert set(opening) <= {"```python", "```bash"}
+    assert opening.count("```python") == len(_EXAMPLES) > 0
 
 
 @pytest.mark.parametrize("source", _EXAMPLES, ids=range(len(_EXAMPLES)))
@@ -23,4 +25,4 @@ def test_readme_example_runs(source: str, capsys: pytest.CaptureFixture[str]) ->
     exec(compile(source, str(_README), "exec"), {"__name__": "__main__"})
     output = capsys.readouterr().out
     assert output
-    assert "nan" not in output
+    assert not re.search(r"\b(nan|inf)\b", output)

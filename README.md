@@ -45,7 +45,8 @@ print(f"noise sigma_v={summary.sigma_v:.3f}, inefficiency sigma_u={summary.sigma
 
 **Data format.** `X` holds the inputs in original units and must be positive for
 `ParametricSFA`, which takes the logarithm itself. `y` is the **logarithm** of
-output, or of cost when `cost=True`.
+output. With `cost=True`, `y` is the logarithm of cost, and `X` holds the output
+quantities and input prices.
 
 ## Models
 
@@ -77,17 +78,18 @@ for result in results:
 
 ## Known limitations
 
-- `NNFrontierSFA` with its default `monotonic=True` can only represent convex
-  frontiers and estimates efficiency poorly. Pass `monotonic=False`.
-- `inefficiency="truncated-normal"` fixes the location parameter at 0, which
-  makes it the half-normal model.
-- `KernelSFA` always uses the half-normal likelihood and a Gaussian kernel,
-  whatever `inefficiency` and `kernel` say.
-- `BARTFrontierSFA` reports a half-normal log-likelihood, AIC and BIC for every
-  inefficiency distribution. Outside the training data,
-  `credible_interval` cannot be used.
-- `BARTFrontierSFA` with `inefficiency="truncated-normal"` can take more than
-  15 minutes to start sampling even on small data.
+- Some samples look as if there were no inefficiency, even when there is some.
+  The maximum likelihood models then estimate it as zero for every firm. This is
+  a known property of SFA.
+- `inefficiency="truncated-normal"` estimates one more parameter, `mu_`, which is
+  imprecise in small samples.
+- `KernelSFA` supports only half-normal inefficiency and a Gaussian kernel. It
+  estimates the noise as almost zero for some observations, and fits one model
+  per observation, so it is slow on large data.
+- `BARTFrontierSFA` supports half-normal and exponential inefficiency. Its
+  `credible_interval` is only available for the training data.
+- `KernelSFA` and `BARTFrontierSFA` report `nan` for AIC and BIC, because these
+  are not defined for them.
 - There are no standard errors for the coefficients and no panel data models.
 
 ## Documentation
