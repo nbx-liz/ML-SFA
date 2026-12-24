@@ -252,15 +252,18 @@ def _nll_exponential(
 
     n = len(y)
     a = eps_adj / sigma_v + sigma_v / sigma_u
-    # For a > 0, a^2/2 + log Phi(-a) = log(erfcx(a / sqrt(2)) / 2) avoids the
-    # cancellation of two terms of order (sigma_v / sigma_u)^2.
-    upper = np.log(0.5 * erfcx(np.maximum(a, 0.0) / np.sqrt(2.0)))
-    lower = 0.5 * np.minimum(a, 0.0) ** 2 + log_ndtr(-np.minimum(a, 0.0))
-    ll = (
-        -n * np.log(sigma_u)
-        - np.sum(eps_adj**2) / (2.0 * sigma_v**2)
-        + np.sum(np.where(a > 0.0, upper, lower))
+    # Both forms are equal. The usual one (lower) loses its digits for small
+    # sigma_u, where a is large; the one with erfcx for small sigma_v, where a
+    # is very negative.
+    upper = np.log(0.5 * erfcx(np.maximum(a, 0.0) / np.sqrt(2.0))) - eps_adj**2 / (
+        2.0 * sigma_v**2
     )
+    lower = (
+        sigma_v**2 / (2.0 * sigma_u**2)
+        + eps_adj / sigma_u
+        + log_ndtr(-np.minimum(a, 0.0))
+    )
+    ll = -n * np.log(sigma_u) + np.sum(np.where(a > 0.0, upper, lower))
     return -float(ll)
 
 
@@ -518,6 +521,8 @@ class ParametricSFA(BaseSFAEstimator):
         )
         if self.inefficiency == "truncated-normal":
             self.mu_ = float(result.x[k + 2]) * self.sigma_u_
+        elif hasattr(self, "mu_"):
+            del self.mu_  # from an earlier fit with another distribution
         self.log_likelihood_ = -float(result.fun)
         self.n_features_in_ = X_val.shape[1]
         self.is_fitted_ = True

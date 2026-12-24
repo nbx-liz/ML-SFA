@@ -139,6 +139,45 @@ def test_exponential_likelihood_tends_to_normal(sigma_u: float) -> None:
     assert torch.isfinite(log_su.grad)
 
 
+@pytest.mark.parametrize(
+    ("sigma_v", "sigma_u", "eps"), [(1e-6, 0.4, -1.5), (1e-3, 100.0, -1e5)]
+)
+def test_exponential_likelihood_with_little_noise(
+    sigma_v: float, sigma_u: float, eps: float
+) -> None:
+    """Without noise the composed error is the negative inefficiency."""
+    params = np.array([0.0, np.log(sigma_v), np.log(sigma_u)])
+    expected = -float(expon.logpdf(-eps, scale=sigma_u))
+    result = _nll_exponential(params, np.ones((1, 1)), np.array([eps]), False)
+    assert result == pytest.approx(expected, rel=1e-9)
+
+    torch = pytest.importorskip("torch")
+    from ml_sfa.models._sfa_loss import sfa_nll_exponential
+
+    log_sv = torch.tensor(np.log(sigma_v), requires_grad=True)
+    log_su = torch.tensor(np.log(sigma_u), requires_grad=True)
+    nll = sfa_nll_exponential(torch.tensor([eps], dtype=torch.float64), log_sv, log_su)
+    nll.backward()
+    assert float(nll.detach()) == pytest.approx(expected, rel=1e-9)
+    assert float(log_sv.grad) == pytest.approx(0.0, abs=1e-6)
+    assert float(log_su.grad) == pytest.approx(1.0 + eps / sigma_u, rel=1e-6)
+
+
+def test_exponential_fit_with_little_noise() -> None:
+    """The optimiser is not misled by rounding errors."""
+    ds = simulate_sfa(
+        n_obs=1000,
+        n_inputs=2,
+        sigma_v=1e-3,
+        sigma_u=0.3,
+        inefficiency_dist="exponential",
+        seed=3,
+    )
+    model = ParametricSFA(inefficiency="exponential").fit(ds.X, ds.y)
+    assert model.sigma_u_ == pytest.approx(0.3, abs=0.03)
+    assert model.log_likelihood() == pytest.approx(228.25, abs=1.0)
+
+
 def _truncated_normal_sample(mu: float, *, cost: bool) -> tuple[np.ndarray, np.ndarray]:
     ds = simulate_sfa(n_obs=20_000, n_inputs=2, sigma_v=0.1, seed=1, cost=cost)
     frontier = ds.y - ds.v - (ds.u if cost else -ds.u)
@@ -155,6 +194,12 @@ def test_parametric_recovers_mu(cost: bool) -> None:
     assert model.sigma_u_ == pytest.approx(0.3, abs=0.05)
     assert model.sigma_v_ == pytest.approx(0.1, abs=0.03)
 
+    eps = (y - model.predict(X)) * (-1.0 if cost else 1.0)
+    expected_u = TruncatedNormal(mu=model.mu_).conditional_mean(
+        eps, model.sigma_v_, model.sigma_u_
+    )
+    np.testing.assert_allclose(model.get_inefficiency(X, y), expected_u, rtol=1e-6)
+
     half_normal = ParametricSFA(cost=cost).fit(X, y)
     assert model.summary().n_params == half_normal.summary().n_params + 1
     assert model.summary().aic < half_normal.summary().aic
@@ -167,6 +212,29 @@ def test_truncated_normal_does_not_win_by_a_constant() -> None:
     half_normal = ParametricSFA().fit(ds.X, ds.y)
     gain = truncated.log_likelihood() - half_normal.log_likelihood()
     assert -1e-3 <= gain < 8.0
+
+
+def test_mu_ratio_is_bounded() -> None:
+    """Exponential data drive ``mu`` towards minus infinity."""
+    ds = simulate_sfa(
+        n_obs=2000,
+        n_inputs=2,
+        sigma_v=0.05,
+        sigma_u=0.5,
+        inefficiency_dist="exponential",
+        seed=1,
+    )
+    model = ParametricSFA(inefficiency="truncated-normal").fit(ds.X, ds.y)
+    assert model.mu_ / model.sigma_u_ == pytest.approx(-10.0, abs=1e-3)
+
+
+def test_refit_with_another_distribution_removes_mu() -> None:
+    """``mu_`` does not survive from an earlier fit."""
+    ds = simulate_sfa(n_obs=200, n_inputs=2, sigma_v=0.1, sigma_u=0.3, seed=4)
+    model = ParametricSFA(inefficiency="truncated-normal").fit(ds.X, ds.y)
+    assert hasattr(model, "mu_")
+    model.set_params(inefficiency="half-normal").fit(ds.X, ds.y)
+    assert not hasattr(model, "mu_")
 
 
 def test_nn_estimates_mu() -> None:
@@ -186,6 +254,15 @@ def test_nn_estimates_mu() -> None:
     model = NNFrontierSFA("truncated-normal", **settings).fit(ds.X, ds.y)
     half_normal = NNFrontierSFA("half-normal", **settings).fit(ds.X, ds.y)
     assert np.isfinite(model.mu_)
-    assert model.mu_ != 0.0
+    assert abs(model.mu_) > 0.01
+    expected_u = TruncatedNormal(mu=model.mu_).conditional_mean(
+        ds.y - model.predict(ds.X), model.sigma_v_, model.sigma_u_
+    )
+    np.testing.assert_allclose(
+        model.get_inefficiency(ds.X, ds.y), expected_u, rtol=1e-6
+    )
     assert not hasattr(half_normal, "mu_")
     assert model.summary().n_params == half_normal.summary().n_params + 1
+
+    model.set_params(inefficiency="half-normal").fit(ds.X, ds.y)
+    assert not hasattr(model, "mu_")

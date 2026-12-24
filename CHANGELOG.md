@@ -15,8 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `inefficiency="truncated-normal"` now estimates the location `mu_` in
   `ParametricSFA` and `NNFrontierSFA`. Its log-likelihood was too high, so AIC
   and BIC favoured it over half-normal. (#23)
-- Exponential inefficiency estimates no longer overflow when the estimated
-  `sigma_u_` is close to zero. (#23)
+- The likelihood and the inefficiency estimates of the exponential model no
+  longer lose precision when `sigma_u_` is close to zero. (#23)
 
 ## [0.1.0] - 2026-03-22
 

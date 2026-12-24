@@ -384,6 +384,8 @@ class NNFrontierSFA(BaseSFAEstimator):
         self.sigma_u_ = float(torch.exp(best_net.log_sigma_u).item())
         if self.inefficiency == "truncated-normal":
             self.mu_ = float(best_net.mu().item())
+        elif hasattr(self, "mu_"):
+            del self.mu_  # from an earlier fit with another distribution
         self.log_likelihood_ = -best_nll
         self.n_features_in_ = X_val.shape[1]
         self.is_fitted_ = True

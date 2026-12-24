@@ -101,17 +101,18 @@ def sfa_nll_exponential(
 
     n = epsilon.shape[0]
     a = eps_adj / sigma_v + sigma_v / sigma_u
-    # For a > 0, a^2/2 + log Phi(-a) = log(erfcx(a / sqrt(2)) / 2) avoids the
-    # cancellation of two terms of order (sigma_v / sigma_u)^2. Clamping keeps
-    # the gradient of the branch that is not used finite.
-    upper = torch.log(0.5 * torch.special.erfcx(a.clamp(min=0.0) / math.sqrt(2.0)))
-    a_neg = a.clamp(max=0.0)
-    lower = 0.5 * a_neg**2 + torch.special.log_ndtr(-a_neg)
-    ll = (
-        -n * torch.log(sigma_u)
-        - torch.sum(eps_adj**2) / (2.0 * sigma_v**2)
-        + torch.sum(torch.where(a > 0.0, upper, lower))
+    # Both forms are equal. The usual one (lower) loses its digits for small
+    # sigma_u, where a is large; the one with erfcx for small sigma_v, where a
+    # is very negative. Clamping keeps the gradient of the unused form finite.
+    upper = torch.log(
+        0.5 * torch.special.erfcx(a.clamp(min=0.0) / math.sqrt(2.0))
+    ) - eps_adj**2 / (2.0 * sigma_v**2)
+    lower = (
+        sigma_v**2 / (2.0 * sigma_u**2)
+        + eps_adj / sigma_u
+        + torch.special.log_ndtr(-a.clamp(max=0.0))
     )
+    ll = -n * torch.log(sigma_u) + torch.sum(torch.where(a > 0.0, upper, lower))
     return -ll
 
 
