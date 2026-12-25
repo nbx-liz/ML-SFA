@@ -149,6 +149,9 @@ class KernelSFA(BaseSFAEstimator):
     ``fit`` raises ``ValueError`` for unsupported parameter values.
     ``log_likelihood`` is the sum of the local kernel-weighted likelihoods. It is
     not the likelihood of a model, so ``summary`` reports ``nan`` for AIC and BIC.
+
+    If the frontier bends strongly, ``bandwidth="auto"`` can be too wide when a
+    single firm is far larger than all others. Compare with ``"scott"`` then.
     """
 
     _FRONTIER_TYPE = "kernel"
