@@ -52,7 +52,8 @@ _LOG_2PI = float(np.log(2.0 * np.pi))
 _MIN_SIGMA = 1e-8
 _MU_RATIO_STARTS = (0.0, 1.0, -1.0)
 # Share of the residual variance that a second starting point gives to the
-# noise. With little noise, the likelihood can have several maxima.
+# noise. Much smaller shares find higher maxima at a sigma_v of almost zero. In
+# small samples these are artefacts, with twice the error of the efficiencies.
 _LOW_NOISE_SHARE = 0.05
 
 
@@ -292,6 +293,11 @@ class ParametricSFA(BaseSFAEstimator):
     Supports Cobb-Douglas and Translog frontier specifications with
     half-normal, truncated-normal, or exponential inefficiency distributions.
 
+    The likelihood can have several maxima, above all in small samples or with
+    little noise. ``fit`` starts from estimates based on the moments of the
+    least squares residuals and does not search for the highest maximum, which
+    is often an artefact without any noise.
+
     Parameters
     ----------
     frontier : FrontierType
@@ -422,12 +428,15 @@ class ParametricSFA(BaseSFAEstimator):
             moments = 1.0 - variance_ratio * float(np.cbrt(skewness / c)) ** 2
             noise_share = moments if moments > 0.0 else noise_share
 
+        shares = [noise_share, _LOW_NOISE_SHARE]
         ratios: list[list[float]] = [[]]
         if self.inefficiency == "truncated-normal":
-            # The likelihood can have several maxima in mu.
+            # The likelihood can have several maxima in mu. A second share made
+            # the efficiencies less accurate here.
+            shares = [noise_share]
             ratios = [[ratio] for ratio in _MU_RATIO_STARTS]
         points = []
-        for share in (noise_share, _LOW_NOISE_SHARE):
+        for share in shares:
             sigma_v = max(float(np.sqrt(share)), _MIN_SIGMA)
             sigma_u = max(float(np.sqrt((1.0 - share) / variance_ratio)), _MIN_SIGMA)
             sigmas = [np.log(sigma_v), np.log(sigma_u)]
@@ -519,7 +528,7 @@ class ParametricSFA(BaseSFAEstimator):
             self._optimise(start, Q, residuals)
             for start in self._init_params(residuals, k)
         ]
-        result = min(candidates, key=lambda r: float(r.fun))
+        result = min(candidates, key=lambda r: float(np.nan_to_num(r.fun, nan=np.inf)))
 
         params = result.x
         log_sigmas = np.clip(params[k : k + 2], -MAX_LOG_SIGMA, MAX_LOG_SIGMA)

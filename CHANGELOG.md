@@ -25,10 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   weights of the network, and trains until convergence (`finetune_epochs=100`).
   It finds no noise less often, and `fit` warns when that happens. Results
   change. (#43)
-- `ParametricSFA` standardises the data for the optimiser, uses two starting
-  points and has a stricter default tolerance (`tol=1e-10`). Results change
-  slightly for data in usual units, and clearly where the optimiser stopped
-  too early before. (#44)
+- `ParametricSFA` standardises the data for the optimiser, has new starting
+  points and a stricter default tolerance (`tol=1e-10`). Results change. In
+  usual units the change is mostly small, but with little noise or in small
+  samples the fit can end in another maximum of the likelihood. (#44)
 - `NNFrontierSFA` standardises its inputs internally, so results differ from
   v0.1.0 for both values of `monotonic`. (#22)
 - `KernelSFA` raises `ValueError` for values of `inefficiency`, `kernel` and

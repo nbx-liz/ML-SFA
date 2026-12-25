@@ -6,6 +6,7 @@ import warnings
 
 import numpy as np
 import pytest
+from scipy.optimize import OptimizeResult
 
 from ml_sfa._types import FloatArray, FrontierType, InefficiencyType
 from ml_sfa.data.simulator import simulate_sfa
@@ -106,23 +107,51 @@ def test_weak_inefficiency_reaches_the_maximum(dist: InefficiencyType) -> None:
         assert model._covariance.regular
 
 
-def test_two_starting_points_are_used(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With almost no noise, one starting point can end in a worse maximum."""
-    ds = simulate_sfa(
-        n_obs=100,
-        n_inputs=2,
-        sigma_v=0.05,
-        sigma_u=0.3,
-        inefficiency_dist="exponential",
-        seed=8,
-    )
-    model = ParametricSFA("translog").fit(ds.X, ds.y)
-    init = ParametricSFA._init_params
-    monkeypatch.setattr(
-        ParametricSFA, "_init_params", lambda self, r, k: init(self, r, k)[:1]
-    )
-    single = ParametricSFA("translog").fit(ds.X, ds.y)
-    assert model.log_likelihood_ > single.log_likelihood_ + 1.0
+@pytest.mark.parametrize("dist", DISTRIBUTIONS)
+def test_the_best_starting_point_wins(
+    dist: InefficiencyType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With little noise, the likelihood can have several maxima.
+
+    Which one an optimiser reaches depends on rounding. It is therefore replaced
+    here by one that stays at its starting point and prefers one of them.
+    """
+    starts: list[FloatArray] = []
+    best = 0
+
+    def stay(
+        self: ParametricSFA, start: FloatArray, Z: FloatArray, y: FloatArray
+    ) -> OptimizeResult:
+        starts.append(start)
+        value = 0.0 if len(starts) - 1 == best else float("nan")
+        return OptimizeResult(x=start, fun=value)
+
+    monkeypatch.setattr(ParametricSFA, "_optimise", stay)
+    X, y = simulate(0)
+    n_starts = 3 if dist == "truncated-normal" else 2
+    ratios = []
+    for best in range(n_starts):
+        starts.clear()
+        model = ParametricSFA(inefficiency=dist).fit(X, y)
+        assert len(starts) == n_starts
+        ratios.append(model.sigma_v_ / model.sigma_u_)
+        log_sigmas = starts[best][3:5]  # after three coefficients
+        assert ratios[-1] == pytest.approx(np.exp(log_sigmas[0] - log_sigmas[1]))
+    if dist != "truncated-normal":  # the second starting point has little noise
+        assert ratios[1] < 0.2 < ratios[0]
+
+
+def test_maximum_without_noise_is_not_searched() -> None:
+    """The highest maximum of small samples is often an artefact at sigma_v = 0.
+
+    Starting points with almost no noise doubled the error of the efficiencies.
+    """
+    no_noise = 0
+    for seed in range(20):
+        ds = simulate_sfa(n_obs=100, n_inputs=2, sigma_v=0.3, sigma_u=0.15, seed=seed)
+        model = ParametricSFA("translog", "truncated-normal").fit(ds.X, ds.y)
+        no_noise += model.sigma_v_ < 1e-3
+    assert no_noise <= 12  # 7 here, but 18 with such starting points
 
 
 def test_collinear_inputs_give_the_fit_without_the_copy() -> None:
