@@ -584,7 +584,7 @@ class ParametricSFA(BaseSFAEstimator):
             self.log_likelihood_ - normal_log_likelihood(Z, y_val)
         )
         self._covariance = coefficient_covariance(
-            lambda params, design: self._neg_log_likelihood(params, design, y_val),
+            self._neg_log_likelihood,
             params,
             Z,
             y_val,

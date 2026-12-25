@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ParametricSFA` stopped before the maximum of the likelihood for large values
   of `y`, and for translog frontiers with inputs in large units. It then often
   found no inefficiency. (#44)
+- `ParametricSFA` no longer warns that a correct fit is not at a maximum, and no
+  longer reports `nan` standard errors, when `y` has extreme units. (#47)
 - `NNFrontierSFA` with `monotonic=True` (the default) could only represent convex
   frontiers, so efficiency estimates were far off. It now represents increasing
   frontiers of any curvature. (#22)
