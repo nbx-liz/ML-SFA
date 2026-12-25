@@ -95,6 +95,7 @@ for result in results:
 ## Documentation
 
 - [Tutorial notebook](https://github.com/nbx-liz/ML-SFA/blob/main/notebooks/model_showcase.ipynb): all four models
+- [Which model should I use?](https://github.com/nbx-liz/ML-SFA/blob/main/docs/benchmarks.md): comparison on simulated data
 - [Changelog](https://github.com/nbx-liz/ML-SFA/blob/main/CHANGELOG.md)
 - [Contributing](https://github.com/nbx-liz/ML-SFA/blob/main/CONTRIBUTING.md)
 - Background notes, partly in Japanese: [survey of ML approaches to SFA](https://github.com/nbx-liz/ML-SFA/blob/main/docs/research/ml_sfa_survey.md) and [design](https://github.com/nbx-liz/ML-SFA/blob/main/BLUEPRINT.md)
