@@ -25,6 +25,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Methods after `fit` raise `ValueError` for wrong input: another number of
+  columns, columns of a data frame with other names or in another order, NaN or
+  infinity, or `y` that is not one value per row. Before, they could return
+  wrong numbers, such as an n by n table for a `y` of shape (n, 1), which is
+  now flattened as in `fit`. When only one of `fit` and the later call gets a
+  data frame, scikit-learn warns. (#52)
+- `ParametricSFA.fit` raises `ValueError` for an unknown `frontier`, which fitted
+  a translog before, and warns when there are not more observations than
+  parameters. (#52)
+- `NNFrontierSFA` keeps `hidden_dims=None` as it is passed; `fit` uses
+  `[64, 32]`. (#52)
+- The minimum version of scikit-learn is 1.6. `ml_sfa.models` needs it, so older
+  versions could not be imported. (#52)
 - `BARTFrontierSFA` integrates the inefficiency out of the likelihood, and its
   trees model the mean of `y`. The chains now mostly agree; before, they did not
   converge with the default settings. All results change, and a fit takes about
@@ -61,6 +74,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `NNFrontierSFA` raised an error for reversed arrays such as `X[::-1]`. (#52)
+- `BARTFrontierSFA` took other data for the training data when they were very
+  small, or when `y` was far from zero. (#52)
 - `ParametricSFA` stopped before the maximum of the likelihood for large values
   of `y`, and for translog frontiers with inputs in large units. It then often
   found no inefficiency. (#44)

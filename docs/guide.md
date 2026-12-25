@@ -54,14 +54,12 @@ model = ParametricSFA(frontier="cobb-douglas").fit(X, y)
 assert model.coef_names_ == ["const", "ln_labour", "ln_capital"]
 ```
 
-**Keep the order of the columns.** `predict`, `efficiency` and the other methods
-match columns by position, not by name. Reordered columns give different numbers
-without an error:
+**Keep the columns of `fit`.** After a `fit` on a data frame, `predict`,
+`efficiency` and the other methods need the same column names in the same order.
+Other columns raise an error:
 
-```python
-same = model.efficiency(X, y)
-swapped = model.efficiency(X[["capital", "labour"]], y)
-assert not np.allclose(same, swapped)
+```python raises ValueError
+model.efficiency(X[["capital", "labour"]], y)
 ```
 
 ## Fit and read the results
@@ -234,9 +232,8 @@ usually finds none.
 | have not converged (`BARTFrontierSFA`) | MCMC chains disagree | raise `n_tune` and `n_draws` |
 | single chain (`BARTFrontierSFA`) | convergence cannot be checked | use `n_chains` of 2 or more |
 
-`ParametricSFA.fit` itself does not warn, so call `coef_table()` and
-`inefficiency_test()` after it. It also does not check that there are enough
-observations: with fewer rows than parameters it still returns numbers.
+`ParametricSFA.fit` warns only if there are not more observations than
+parameters, so call `coef_table()` and `inefficiency_test()` after it.
 
 ## Models with extras
 

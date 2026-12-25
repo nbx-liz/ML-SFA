@@ -13,11 +13,37 @@ from typing import Self
 
 import numpy as np
 from sklearn.base import BaseEstimator
-from sklearn.utils.validation import check_is_fitted, validate_data
+from sklearn.utils.validation import (
+    check_array,
+    check_is_fitted,
+    column_or_1d,
+    validate_data,
+)
 
 from ml_sfa._types import FloatArray, FrontierType, InefficiencyType
 
 __all__ = ["BaseSFAEstimator", "SFASummary"]
+
+# Relative tolerance with which training data are recognised
+_SAME_RTOL = 1e-5
+
+
+def same_inputs(X: FloatArray, X_train: FloatArray) -> bool:
+    """Whether *X* are the training inputs, whatever their units."""
+    return X.shape == X_train.shape and bool(
+        np.allclose(X, X_train, rtol=_SAME_RTOL, atol=0.0)
+    )
+
+
+def same_outputs(y: FloatArray, y_train: FloatArray) -> bool:
+    """Whether *y* is the training output; both must have the same length.
+
+    The tolerance follows the spread of the output and not its size, so that a
+    shifted output does not widen it. It allows for rounding in the last digits.
+    """
+    rounding = 4.0 * np.finfo(np.float64).eps * np.abs(y_train)
+    tolerance = _SAME_RTOL * np.std(y_train) + rounding
+    return bool(np.all(np.abs(y - y_train) <= tolerance))
 
 
 # ---------------------------------------------------------------------------
@@ -112,7 +138,7 @@ class BaseSFAEstimator(BaseEstimator, abc.ABC):  # type: ignore[misc]
         X : array-like of shape (n_samples, n_features)
             Input matrix.
         y : array-like of shape (n_samples,)
-            Observed output (production or cost).
+            Logarithm of the output, or of the cost with ``cost=True``.
 
         Returns
         -------
@@ -215,6 +241,59 @@ class BaseSFAEstimator(BaseEstimator, abc.ABC):  # type: ignore[misc]
         the ``is_fitted_`` attribute (or any trailing-underscore attribute).
         """
         check_is_fitted(self)
+
+    def _check_X(self, X: FloatArray) -> FloatArray:
+        """Check the inputs of a method that is called after ``fit``.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, n_features)
+            Finite values, with the columns of ``fit``.
+
+        Returns
+        -------
+        FloatArray
+            *X* as a ``float64`` array.
+
+        Raises
+        ------
+        NotFittedError
+            If the model has not been fitted.
+        ValueError
+            If the number or the names of the columns differ from those in
+            ``fit``, or a value is not finite.
+        """
+        self._check_fitted()
+        # For data frames scikit-learn names the columns that differ.
+        if not hasattr(X, "columns"):
+            shape = np.shape(X)
+            if len(shape) == 2 and shape[1] != self.n_features_in_:
+                msg = (
+                    f"X must have {self.n_features_in_} inputs per row, "
+                    f"got shape {shape}."
+                )
+                raise ValueError(msg)
+        X_out: FloatArray = validate_data(self, X, reset=False, dtype="float64")
+        return X_out
+
+    def _check_X_y(self, X: FloatArray, y: FloatArray) -> tuple[FloatArray, FloatArray]:
+        """Check inputs and output of a method that is called after ``fit``.
+
+        As :meth:`_check_X`; *y* must also be finite, with one value per row of
+        *X*. As in ``fit``, a *y* of one column is flattened with a warning.
+        """
+        X_out = self._check_X(X)
+        y_out: FloatArray = check_array(
+            y, ensure_2d=False, dtype="float64", input_name="y"
+        )
+        y_out = column_or_1d(y_out, warn=True)
+        if len(y_out) != len(X_out):
+            msg = (
+                f"y must have one value per row of X: got {len(y_out)} values "
+                f"for {len(X_out)} rows."
+            )
+            raise ValueError(msg)
+        return X_out, y_out
 
     def _validate_data(
         self,

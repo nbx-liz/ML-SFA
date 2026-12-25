@@ -27,7 +27,12 @@ from ml_sfa.models._bart_error import (
     mean_inefficiency,
 )
 from ml_sfa.models._bart_rng import seeded_global_rngs
-from ml_sfa.models.base import BaseSFAEstimator, SFASummary
+from ml_sfa.models.base import (
+    BaseSFAEstimator,
+    SFASummary,
+    same_inputs,
+    same_outputs,
+)
 from ml_sfa.models.parametric import _nll_exponential, _nll_half_normal
 from ml_sfa.utils.distributions import (
     Exponential,
@@ -203,6 +208,36 @@ class BARTFrontierSFA(BaseSFAEstimator):
 
         return model
 
+    def _is_training_data(self, X: FloatArray, y: FloatArray) -> bool:
+        """Whether checked *X* and *y* are the data of ``fit``."""
+        return same_inputs(X, self._X_train) and same_outputs(y, self._y_train)
+
+    def _predict(self, X: FloatArray) -> FloatArray:
+        """``predict`` for inputs that are already checked."""
+        if same_inputs(X, self._X_train):
+            return self._mu_posterior_mean.copy()
+
+        # Out-of-sample prediction not yet supported for BART
+        msg = (
+            "Out-of-sample prediction is not yet supported for "
+            "BARTFrontierSFA. Pass the training data."
+        )
+        raise NotImplementedError(msg)
+
+    def _inefficiency(self, X: FloatArray, y: FloatArray) -> FloatArray:
+        """``get_inefficiency`` for data that are already checked."""
+        # In-sample: posterior mean of u
+        if self._is_training_data(X, y):
+            u_mean: FloatArray = np.mean(self._u_posterior, axis=0)
+            return u_mean
+
+        # Another output for the training inputs: JLMS
+        epsilon = y - self._predict(X)
+        dist = self._get_distribution()
+        if self.cost:
+            return dist.conditional_mean(-epsilon, self.sigma_v_, self.sigma_u_)
+        return dist.conditional_mean(epsilon, self.sigma_v_, self.sigma_u_)
+
     # -- public interface ---------------------------------------------------
 
     def fit(self, X: FloatArray, y: FloatArray) -> Self:
@@ -213,7 +248,8 @@ class BARTFrontierSFA(BaseSFAEstimator):
         X : FloatArray
             Input matrix of shape ``(n_samples, n_features)``.
         y : FloatArray
-            Observed output of shape ``(n_samples,)``.
+            Logarithm of the output, or of the cost with ``cost=True``, of shape
+            ``(n_samples,)``.
 
         Returns
         -------
@@ -282,34 +318,24 @@ class BARTFrontierSFA(BaseSFAEstimator):
         return self
 
     def predict(self, X: FloatArray) -> FloatArray:
-        """Predict frontier values (posterior mean).
-
-        For in-sample data, returns the stored posterior mean.
-        For out-of-sample, uses JLMS with posterior mean sigmas.
+        """Return the posterior mean of the frontier for the training inputs.
 
         Parameters
         ----------
         X : FloatArray
-            Input matrix of shape ``(n_samples, n_features)``.
+            Training inputs of shape ``(n_samples, n_features)``.
 
         Returns
         -------
         FloatArray
-            Predicted frontier values of shape ``(n_samples,)``.
+            Frontier values of shape ``(n_samples,)``.
+
+        Raises
+        ------
+        NotImplementedError
+            For other inputs: predictions for new data are not supported.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-
-        # Check if in-sample (same data as training)
-        if X_arr.shape == self._X_train.shape and np.allclose(X_arr, self._X_train):
-            return self._mu_posterior_mean.copy()
-
-        # Out-of-sample prediction not yet supported for BART
-        msg = (
-            "Out-of-sample prediction is not yet supported for "
-            "BARTFrontierSFA. Pass the training data."
-        )
-        raise NotImplementedError(msg)
+        return self._predict(self._check_X(X))
 
     def efficiency(self, X: FloatArray, y: FloatArray) -> FloatArray:
         """Estimate technical efficiency (posterior mean).
@@ -326,22 +352,15 @@ class BARTFrontierSFA(BaseSFAEstimator):
         FloatArray
             Technical efficiency in ``(0, 1]`` of shape ``(n_samples,)``.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
+        X_arr, y_arr = self._check_X_y(X, y)
 
         # In-sample: use direct posterior mean of exp(-u)
-        if (
-            X_arr.shape == self._X_train.shape
-            and np.allclose(X_arr, self._X_train)
-            and np.allclose(y_arr, self._y_train)
-        ):
+        if self._is_training_data(X_arr, y_arr):
             result: FloatArray = np.mean(self._te_posterior, axis=0)
             return result
 
         # Out-of-sample: JLMS with posterior mean sigmas
-        u_hat = self.get_inefficiency(X_arr, y_arr)
-        te: FloatArray = np.exp(-u_hat)
+        te: FloatArray = np.exp(-self._inefficiency(X_arr, y_arr))
         return te
 
     def get_inefficiency(self, X: FloatArray, y: FloatArray) -> FloatArray:
@@ -359,26 +378,7 @@ class BARTFrontierSFA(BaseSFAEstimator):
         FloatArray
             Non-negative inefficiency estimates of shape ``(n_samples,)``.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
-
-        # In-sample: posterior mean of u
-        if (
-            X_arr.shape == self._X_train.shape
-            and np.allclose(X_arr, self._X_train)
-            and np.allclose(y_arr, self._y_train)
-        ):
-            u_mean: FloatArray = np.mean(self._u_posterior, axis=0)
-            return u_mean
-
-        # Out-of-sample: JLMS
-        pred = self.predict(X_arr)
-        epsilon = y_arr - pred
-        dist = self._get_distribution()
-        if self.cost:
-            return dist.conditional_mean(-epsilon, self.sigma_v_, self.sigma_u_)
-        return dist.conditional_mean(epsilon, self.sigma_v_, self.sigma_u_)
+        return self._inefficiency(*self._check_X_y(X, y))
 
     def get_noise(self, X: FloatArray, y: FloatArray) -> FloatArray:
         """Estimate noise component v.
@@ -395,13 +395,9 @@ class BARTFrontierSFA(BaseSFAEstimator):
         FloatArray
             Estimated noise values of shape ``(n_samples,)``.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
-
-        pred = self.predict(X_arr)
-        epsilon = y_arr - pred
-        u_hat = self.get_inefficiency(X_arr, y_arr)
+        X_arr, y_arr = self._check_X_y(X, y)
+        epsilon = y_arr - self._predict(X_arr)
+        u_hat = self._inefficiency(X_arr, y_arr)
 
         if self.cost:
             return epsilon - u_hat
@@ -474,15 +470,10 @@ class BARTFrontierSFA(BaseSFAEstimator):
             msg = f"alpha must be in (0, 1), got {alpha!r}"
             raise ValueError(msg)
 
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
+        X_arr, y_arr = self._check_X_y(X, y)
 
         # In-sample: use posterior TE draws directly
-        if (
-            X_arr.shape == self._X_train.shape
-            and np.allclose(X_arr, self._X_train)
-            and np.allclose(y_arr, self._y_train)
-        ):
+        if self._is_training_data(X_arr, y_arr):
             lower = np.quantile(self._te_posterior, alpha / 2, axis=0)
             upper = np.quantile(self._te_posterior, 1 - alpha / 2, axis=0)
             return np.maximum(lower, 0.0), np.minimum(upper, 1.0)
