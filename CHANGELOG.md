@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of conduct
 - README with tested examples, a model overview and known limitations
 - `SFADataset.cost` records whether simulated data are cost data. (#27)
+- `ParametricSFA` has `coef_table()` with standard errors and confidence
+  intervals, `coef_names_`, and `inefficiency_test()`, a likelihood ratio test of
+  "no inefficiency". (#41)
 
 ### Changed
 
