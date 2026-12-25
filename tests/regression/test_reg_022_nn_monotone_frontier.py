@@ -83,12 +83,14 @@ def test_default_model_is_competitive_with_translog() -> None:
 def test_input_units_do_not_matter(monotonic: bool) -> None:
     """Rescaled and shifted inputs give the same efficiency.
 
-    The tolerance allows for rounding differences that grow during training.
+    The tolerance allows for rounding differences that grow during training and
+    can lead to a neighbouring optimum.
     """
     ds = _data(1)
     X_other = ds.X * np.array([1000.0, 0.01]) + np.array([5.0, -3.0])
-    a = NNFrontierSFA(monotonic=monotonic, **_FAST).fit(ds.X, ds.y)
-    b = NNFrontierSFA(monotonic=monotonic, **_FAST).fit(X_other, ds.y)
+    a, b = (
+        NNFrontierSFA(monotonic=monotonic, seed=0).fit(X, ds.y) for X in (ds.X, X_other)
+    )
     np.testing.assert_allclose(
         a.efficiency(ds.X, ds.y), b.efficiency(X_other, ds.y), rtol=0.0, atol=0.02
     )

@@ -40,6 +40,10 @@ class MonotonicLinear(nn.Module):
         # Different offsets place the bends of the units at different inputs.
         self.bias = nn.Parameter(0.5 * torch.randn(out_features))
 
+    def weight(self) -> torch.Tensor:
+        """Return the effective, non-negative weights."""
+        return F.softplus(self.raw_weight)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Apply linear transform with non-negative weights.
 
@@ -53,8 +57,7 @@ class MonotonicLinear(nn.Module):
         torch.Tensor
             Output of shape ``(batch, out_features)``.
         """
-        w = F.softplus(self.raw_weight)
-        return x @ w + self.bias
+        return x @ self.weight() + self.bias
 
 
 class ConvexConcaveActivation(nn.Module):

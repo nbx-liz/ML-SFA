@@ -6,7 +6,8 @@ composed-error log-likelihood via PyTorch autograd.
 
 Two-phase optimisation:
 1. **MSE pre-training** — warm-start the NN weights with Adam.
-2. **SFA fine-tuning** — switch to the SFA NLL loss with L-BFGS.
+2. **SFA fine-tuning** — switch to the SFA NLL loss, plus a penalty on the
+   weights, with L-BFGS.
 
 Inputs are standardised internally.  Monotonicity (∂f/∂x_j ≥ 0) can be
 enforced architecturally via ``MonotonicMLP`` (non-negative weights with
@@ -17,6 +18,7 @@ Requires ``torch`` (install via ``pip install ml-sfa[nn]``).
 
 from __future__ import annotations
 
+import warnings
 from typing import Self
 
 import numpy as np
@@ -31,7 +33,7 @@ from ml_sfa.models._sfa_loss import (
     sfa_nll_truncated_normal,
 )
 from ml_sfa.models.base import BaseSFAEstimator, SFASummary
-from ml_sfa.utils.constraints import MonotonicMLP
+from ml_sfa.utils.constraints import MonotonicLinear, MonotonicMLP
 from ml_sfa.utils.distributions import (
     MAX_LOG_SIGMA,
     MAX_MU_RATIO,
@@ -57,6 +59,16 @@ _MIN_RELATIVE_SPREAD = 1e-10
 _MAX_RESTARTS = 5
 _RESTART_RATIOS = (0.3, 1.0, 1.6)
 _MIN_IMPROVEMENT = 0.01
+
+# Default penalties on the squared weights during fine-tuning, chosen on simulated
+# data that docs/benchmarks.md does not use.
+_PENALTY_MONOTONIC = 0.3
+_PENALTY_UNRESTRICTED = 1.0
+# Fine-tuning epochs after which the starts are compared. Only the best one
+# continues, which gives nearly the same result in a fraction of the time.
+_SCREENING_EPOCHS = 20
+# Below this sigma_v / sigma_u, the model has practically no noise.
+_MIN_NOISE_RATIO = 0.01
 
 
 def _bounded(log_sigma: torch.Tensor) -> torch.Tensor:
@@ -129,6 +141,16 @@ class _FrontierNet(nn.Module):
         assert isinstance(bias, nn.Parameter)
         return bias
 
+    def squared_weights(self) -> torch.Tensor:
+        """Sum of the squared weights, without bias terms."""
+        total = torch.zeros((), dtype=torch.float64)
+        for layer in self.net.modules():
+            if isinstance(layer, MonotonicLinear):
+                total = total + layer.weight().square().sum()
+            elif isinstance(layer, nn.Linear):
+                total = total + layer.weight.square().sum()
+        return total
+
     def mu(self) -> torch.Tensor:
         """Location before truncation, bounded relative to sigma_u."""
         if self.raw_mu is None:
@@ -179,13 +201,20 @@ class NNFrontierSFA(BaseSFAEstimator):
     pretrain_epochs : int
         Number of MSE pre-training epochs (Phase 0).
     finetune_epochs : int
-        Number of SFA NLL fine-tuning epochs (Phase 1).
+        Largest number of SFA NLL fine-tuning epochs (Phase 1). It stops earlier
+        when the likelihood no longer improves. Starts are compared after 20
+        epochs, and only the best one continues.
     pretrain_lr : float
         Adam learning rate for pre-training.
     weight_decay : float
         L2 regularisation for pre-training.
+    finetune_penalty : float or None
+        Penalty on the sum of the squared weights during fine-tuning. It keeps
+        the frontier from following single observations, which would leave no
+        noise. Its effect depends on the units of ``y``, which should be a
+        logarithm. ``None`` means 0.3 for ``monotonic=True`` and 1.0 otherwise.
     n_inits : int
-        Number of random initialisations (best log-likelihood wins).
+        Number of random initialisations. The best penalised log-likelihood wins.
     seed : int or None
         Random seed for reproducibility.
 
@@ -210,9 +239,10 @@ class NNFrontierSFA(BaseSFAEstimator):
         hidden_dims: list[int] | None = None,
         monotonic: bool = True,
         pretrain_epochs: int = 200,
-        finetune_epochs: int = 20,
+        finetune_epochs: int = 100,
         pretrain_lr: float = 1e-3,
         weight_decay: float = 1e-4,
+        finetune_penalty: float | None = None,
         n_inits: int = 5,
         seed: int | None = None,
     ) -> None:
@@ -227,6 +257,7 @@ class NNFrontierSFA(BaseSFAEstimator):
         self.finetune_epochs = finetune_epochs
         self.pretrain_lr = pretrain_lr
         self.weight_decay = weight_decay
+        self.finetune_penalty = finetune_penalty
         self.n_inits = n_inits
         self.seed = seed
 
@@ -267,6 +298,13 @@ class NNFrontierSFA(BaseSFAEstimator):
             )
         msg = f"Unsupported: {self.inefficiency!r}"  # pragma: no cover
         raise ValueError(msg)  # pragma: no cover
+
+    def _penalty(self, net: _FrontierNet) -> torch.Tensor | float:
+        """Penalty that fine-tuning adds to the NLL."""
+        factor = self.finetune_penalty
+        if factor is None:
+            factor = _PENALTY_MONOTONIC if self.monotonic else _PENALTY_UNRESTRICTED
+        return factor * net.squared_weights() if factor > 0.0 else 0.0
 
     def _build_net(self, in_dim: int) -> _FrontierNet:
         """Build a new _FrontierNet with the configured architecture."""
@@ -313,13 +351,14 @@ class NNFrontierSFA(BaseSFAEstimator):
         net: _FrontierNet,
         X_t: torch.Tensor,
         y_t: torch.Tensor,
+        epochs: int,
     ) -> float:
         """Phase 1: SFA NLL fine-tuning with L-BFGS.
 
         Returns
         -------
         float
-            Final negative log-likelihood value.
+            Final negative log-likelihood value, including the penalty.
         """
         optimizer = torch.optim.LBFGS(
             net.parameters(),
@@ -331,13 +370,14 @@ class NNFrontierSFA(BaseSFAEstimator):
         previous_nll = float("inf")
         _REL_TOL = 1e-6
 
-        for _ in range(self.finetune_epochs):
+        for _ in range(epochs):
 
             def closure() -> torch.Tensor:
                 optimizer.zero_grad()
                 pred = net(X_t)
                 eps = y_t - pred
                 nll = self._compute_nll(eps, net.log_sigma_v, net.log_sigma_u, net.mu())
+                nll = nll + self._penalty(net)
                 nll.backward()  # type: ignore[no-untyped-call]
                 return nll
 
@@ -353,6 +393,7 @@ class NNFrontierSFA(BaseSFAEstimator):
             nll = self._compute_nll(
                 y_t - net(X_t), net.log_sigma_v, net.log_sigma_u, net.mu()
             )
+            nll = nll + self._penalty(net)
         return float(nll)
 
     def _restart_scales(
@@ -369,7 +410,7 @@ class NNFrontierSFA(BaseSFAEstimator):
         Returns
         -------
         float
-            Final negative log-likelihood, never higher than *nll*.
+            Final value, never higher than *nll*. Both include the penalty.
         """
         with torch.no_grad():
             residuals = y_t - net(X_t)
@@ -384,6 +425,7 @@ class NNFrontierSFA(BaseSFAEstimator):
                 value = self._compute_nll(
                     residuals - params[0] * spread, *log_scales, net.mu()
                 )
+                value = value + self._penalty(net)
             return float(value)
 
         for _ in range(_MAX_RESTARTS):
@@ -407,7 +449,7 @@ class NNFrontierSFA(BaseSFAEstimator):
             profile(best.x)  # sets the scales
             with torch.no_grad():
                 net.intercept().add_(best.x[0] * spread)
-            candidate = self._finetune(net, X_t, y_t)
+            candidate = self._finetune(net, X_t, y_t, self.finetune_epochs)
             if not candidate < nll:
                 net.load_state_dict(saved)
                 break
@@ -427,7 +469,7 @@ class NNFrontierSFA(BaseSFAEstimator):
         Returns
         -------
         tuple[_FrontierNet, float]
-            Fitted network and its final NLL.
+            Fitted network and its final NLL, including the penalty.
         """
         torch.manual_seed(seed)
         net = self._build_net(X_t.shape[1])
@@ -435,7 +477,8 @@ class NNFrontierSFA(BaseSFAEstimator):
 
         self._pretrain(net, X_t, y_t)
         self._init_sigmas(net, X_t, y_t)
-        nll = self._finetune(net, X_t, y_t)
+        epochs = min(self.finetune_epochs, _SCREENING_EPOCHS)
+        nll = self._finetune(net, X_t, y_t, epochs)
 
         return net, nll
 
@@ -446,7 +489,12 @@ class NNFrontierSFA(BaseSFAEstimator):
 
         Runs ``n_inits`` random initialisations, each with MSE pre-training
         followed by SFA NLL fine-tuning.  The result with the highest
-        log-likelihood is retained.
+        penalised log-likelihood is retained.
+
+        Warns
+        -----
+        UserWarning
+            If the fit has practically no noise.
 
         Parameters
         ----------
@@ -466,6 +514,10 @@ class NNFrontierSFA(BaseSFAEstimator):
             msg = f"n_inits must be at least 1, got {self.n_inits}."
             raise ValueError(msg)
 
+        penalty = self.finetune_penalty
+        if penalty is not None and not 0.0 <= penalty < float("inf"):
+            msg = f"finetune_penalty must be finite and at least 0, got {penalty}."
+            raise ValueError(msg)
         X_t = torch.tensor(X_val, dtype=torch.float64)
         y_t = torch.tensor(y_val, dtype=torch.float64)
 
@@ -492,6 +544,9 @@ class NNFrontierSFA(BaseSFAEstimator):
             )
             raise RuntimeError(msg)
 
+        remaining = self.finetune_epochs - _SCREENING_EPOCHS
+        if remaining > 0:
+            best_nll = self._finetune(best_net, X_t, y_t, remaining)
         best_nll = self._restart_scales(best_net, X_t, y_t, best_nll)
 
         # Store fitted attributes
@@ -502,7 +557,8 @@ class NNFrontierSFA(BaseSFAEstimator):
             self.mu_ = float(best_net.mu().item())
         elif hasattr(self, "mu_"):
             del self.mu_  # from an earlier fit with another distribution
-        self.log_likelihood_ = -best_nll
+        with torch.no_grad():
+            self.log_likelihood_ = float(self._penalty(best_net)) - best_nll
         self.n_features_in_ = X_val.shape[1]
         self.is_fitted_ = True
         self._n_obs = X_val.shape[0]
@@ -511,6 +567,13 @@ class NNFrontierSFA(BaseSFAEstimator):
         te = self.efficiency(X_val, y_val)
         self._mean_efficiency = float(np.mean(te))
 
+        if self.sigma_v_ < _MIN_NOISE_RATIO * self.sigma_u_:
+            msg = (
+                "The fit has almost no noise (sigma_v_ is below 1% of sigma_u_), so "
+                "every deviation from the frontier counts as inefficiency. A larger "
+                "finetune_penalty may help."
+            )
+            warnings.warn(msg, UserWarning, stacklevel=2)
         return self
 
     def predict(self, X: FloatArray) -> FloatArray:
