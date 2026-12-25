@@ -265,7 +265,7 @@ def test_checks_of_the_maximum(offset: float, curvature: float, accepted: bool) 
     Z = np.column_stack([np.ones(50), rng.normal(size=50)])
     y = rng.normal(size=50)
 
-    def nll(p: FloatArray, design: FloatArray) -> float:
+    def nll(p: FloatArray, design: FloatArray, output: FloatArray) -> float:
         return float(
             0.5 * np.sum((p[:2] - [offset, 0.0]) ** 2)
             + 0.5 * curvature * p[2] ** 2
@@ -285,7 +285,7 @@ def test_large_samples_may_lose_more_likelihood() -> None:
     def check(n: int) -> bool:
         y = np.tile([-1.0, 1.0], n // 2)
         return coefficient_covariance(
-            lambda p, design: 0.0,
+            lambda p, design, output: 0.0,
             np.zeros(3),
             np.ones((n, 1)),
             y,

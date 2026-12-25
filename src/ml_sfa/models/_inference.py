@@ -135,7 +135,7 @@ def _derivatives(
 
 
 def coefficient_covariance(
-    nll: Callable[[FloatArray, FloatArray], float],
+    nll: Callable[[FloatArray, FloatArray, FloatArray], float],
     params: FloatArray,
     Z: FloatArray,
     y: FloatArray,
@@ -148,9 +148,9 @@ def coefficient_covariance(
 
     Parameters
     ----------
-    nll : Callable[[FloatArray, FloatArray], float]
-        Negative log-likelihood as a function of the parameters and the
-        design matrix.
+    nll : Callable[[FloatArray, FloatArray, FloatArray], float]
+        Negative log-likelihood as a function of the parameters, the design
+        matrix and the output.
     params : FloatArray
         Estimates ``[beta, ln_sigma_v, ln_sigma_u]``, followed by
         ``mu / sigma_u`` for the truncated-normal distribution.
@@ -216,10 +216,15 @@ def coefficient_covariance(
             unknown, "mu / sigma_u is at its limit, so mu is not identified"
         )
 
+    # Measure y in units of sigma_v. The likelihood limits the log scales, so with y
+    # in extreme units it would be evaluated at another point than the estimates.
     sigma_v = float(np.exp(params[k]))
-    scales = np.append(np.full(rank, sigma_v), np.ones(len(params) - k))
-    point = np.append(Q.T @ (Z @ params[:k]) / n, params[k:])
-    gradient, hessian = _derivatives(lambda p: nll(p, Q), point, _STEP * scales)
+    point = np.append(Q.T @ (Z @ params[:k]) / n / sigma_v, params[k:])
+    point[rank : rank + 2] -= params[k]
+    y_scaled = y / sigma_v
+    gradient, hessian = _derivatives(
+        lambda p: nll(p, Q, y_scaled), point, np.full(len(point), _STEP)
+    )
     gradient, hessian = gradient / _STEP, hessian / _STEP**2
 
     if not np.all(np.isfinite(hessian)):
