@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "no inefficiency". (#41)
 - `BARTFrontierSFA` has `max_rhat_`, the largest R-hat of a fit. `fit` warns when
   it is above 1.05, or when a single chain does not allow the check. (#39)
+- A user guide, API reference, FAQ, migration notes and a page on adding a
+  model in `docs/`, with tests that keep them true. (#51)
 
 ### Changed
 
