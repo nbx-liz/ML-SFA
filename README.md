@@ -85,7 +85,8 @@ for result in results:
   The maximum likelihood models then estimate it as zero for every firm. This is
   a known property of SFA.
 - `inefficiency="truncated-normal"` estimates one more parameter, `mu_`, which is
-  imprecise in small samples.
+  imprecise in small samples. With much noise, the efficiencies can be far off
+  even with 1000 or more observations. Compare with a half-normal fit.
 - `NNFrontierSFA` can estimate the noise as almost zero with about 100
   observations or with little noise. It then counts every deviation from the
   frontier as inefficiency, and `fit` warns.

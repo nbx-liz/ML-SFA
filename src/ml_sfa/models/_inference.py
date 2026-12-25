@@ -19,6 +19,7 @@ __all__ = [
     "coefficient_table",
     "likelihood_ratio_test",
     "normal_log_likelihood",
+    "orthogonal_basis",
 ]
 
 # Without inefficiency in the data, the optimiser stops at a small sigma_u whose
@@ -91,6 +92,20 @@ def coefficient_names(inputs: Sequence[str], frontier: FrontierType) -> list[str
     return ["const", *logs, *squares, *products]
 
 
+def orthogonal_basis(Z: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """Return orthogonal columns ``Q`` that span the same space as ``Z``.
+
+    ``Q.T @ Q`` is ``n`` times the identity matrix. The second matrix turns
+    coefficients of ``Q`` into those of ``Z``. Collinear columns of ``Z`` only
+    reduce the number of columns of ``Q``.
+    """
+    n, k = Z.shape
+    U, singular, Vt = np.linalg.svd(Z, full_matrices=False)
+    rank = int(np.sum(singular > singular[0] * max(n, k) * np.finfo(float).eps))
+    root_n = np.sqrt(n)
+    return U[:, :rank] * root_n, Vt[:rank].T * (root_n / singular[:rank])
+
+
 def normal_log_likelihood(Z: FloatArray, y: FloatArray) -> float:
     """Return the maximised log-likelihood of the model without inefficiency."""
     residuals = y - Z @ np.linalg.lstsq(Z, y, rcond=None)[0]
@@ -161,8 +176,8 @@ def coefficient_covariance(
     unknown = np.full((k, k), np.nan)
     not_at_maximum = Covariance(
         unknown,
-        "the estimates are not at a clear maximum of the likelihood. Dividing each "
-        "input by its mean, or a larger max_iter, may help. y must be a logarithm",
+        "the estimates are not at a clear maximum of the likelihood. A larger "
+        "max_iter may help",
         regular=False,
     )
     if not lr_statistic > _MIN_CONVERGED_LR + _MIN_CONVERGED_LR_PER_OBS * n:
@@ -171,10 +186,8 @@ def coefficient_covariance(
     # Work with orthogonal columns: correlated translog terms would otherwise
     # make the finite differences inaccurate. Collinear inputs only reduce the
     # number of columns, so the checks of the fit apply to them as well.
-    U, singular, Vt = np.linalg.svd(Z, full_matrices=False)
-    rank = int(np.sum(singular > singular[0] * max(n, k) * np.finfo(float).eps))
-    Q = U[:, :rank] * np.sqrt(n)
-    to_beta = Vt[:rank].T * (np.sqrt(n) / singular[:rank])
+    Q, to_beta = orthogonal_basis(Z)
+    rank = Q.shape[1]
     collinear = Covariance(
         unknown, "the inputs are collinear, so the coefficients are not unique"
     )

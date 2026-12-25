@@ -27,6 +27,7 @@ from ml_sfa.models._inference import (
     coefficient_table,
     likelihood_ratio_test,
     normal_log_likelihood,
+    orthogonal_basis,
 )
 from ml_sfa.models.base import BaseSFAEstimator, SFASummary
 from ml_sfa.utils.distributions import (
@@ -50,6 +51,10 @@ _LOG_2PI = float(np.log(2.0 * np.pi))
 # Clipping bounds for numerical stability
 _MIN_SIGMA = 1e-8
 _MU_RATIO_STARTS = (0.0, 1.0, -1.0)
+# Share of the residual variance that a second starting point gives to the
+# noise. Much smaller shares find higher maxima at a sigma_v of almost zero. In
+# small samples these are artefacts, with twice the error of the efficiencies.
+_LOW_NOISE_SHARE = 0.05
 
 
 # ---------------------------------------------------------------------------
@@ -288,6 +293,16 @@ class ParametricSFA(BaseSFAEstimator):
     Supports Cobb-Douglas and Translog frontier specifications with
     half-normal, truncated-normal, or exponential inefficiency distributions.
 
+    The likelihood can have several maxima, above all in small samples or with
+    little noise. ``fit`` starts from estimates based on the moments of the
+    least squares residuals and does not search for the highest maximum, which
+    is often an artefact without any noise.
+
+    ``fit`` can still end in such a maximum. With
+    ``inefficiency="truncated-normal"`` and much noise, this happens even with
+    1000 or more observations, and the efficiencies are then far off. Compare
+    with a half-normal fit, and distrust a ``sigma_v_`` of almost zero.
+
     Parameters
     ----------
     frontier : FrontierType
@@ -301,7 +316,8 @@ class ParametricSFA(BaseSFAEstimator):
     max_iter : int
         Maximum number of optimiser iterations.
     tol : float
-        Convergence tolerance for the optimiser.
+        Convergence tolerance for the optimiser: the smallest relative change of
+        the likelihood of the standardised data.
 
     Attributes (set after ``fit``)
     ----------
@@ -333,7 +349,7 @@ class ParametricSFA(BaseSFAEstimator):
         *,
         cost: bool = False,
         max_iter: int = 1000,
-        tol: float = 1e-8,
+        tol: float = 1e-10,
     ) -> None:
         super().__init__(frontier=frontier, inefficiency=inefficiency, cost=cost)
         self.max_iter = max_iter
@@ -390,55 +406,47 @@ class ParametricSFA(BaseSFAEstimator):
         msg = f"Unsupported inefficiency: {self.inefficiency!r}"  # pragma: no cover
         raise ValueError(msg)  # pragma: no cover
 
-    def _init_params(self, Z: FloatArray, y: FloatArray) -> FloatArray:
-        """Compute initial parameter estimates via OLS and method of moments.
+    def _init_params(self, residuals: FloatArray, k: int) -> list[FloatArray]:
+        """Return the starting points, from least squares and the skewness.
 
         Parameters
         ----------
-        Z : FloatArray
-            Design matrix.
-        y : FloatArray
-            Observed output.
+        residuals : FloatArray
+            Least squares residuals with a standard deviation of 1.
+        k : int
+            Number of coefficients.
 
         Returns
         -------
-        FloatArray
-            Initial ``[beta_init, ln_sigma_v_init, ln_sigma_u_init]``.
+        list[FloatArray]
+            Each point has ``k`` zeros (the least squares solution), followed by
+            ``ln_sigma_v``, ``ln_sigma_u`` and, for the truncated-normal
+            distribution, ``mu / sigma_u``.
         """
-        # OLS: beta = (Z'Z)^{-1} Z'y
-        beta_init = np.linalg.lstsq(Z, y, rcond=None)[0]
-        residuals = y - Z @ beta_init
-
-        var_e = max(float(np.var(residuals)), 1e-6)
-
-        # Method of moments using skewness to split sigma_v / sigma_u
-        m3 = float(skew(residuals, bias=True))
+        # The skewness of the residuals splits their variance into both parts.
+        # Inefficiency makes it negative for production and positive for cost.
+        skewness = float(skew(residuals)) * (1.0 if self.cost else -1.0)
         c = np.sqrt(2.0 / np.pi) * (4.0 / np.pi - 1.0)
+        variance_ratio = 1.0 - 2.0 / np.pi  # of a half-normal variable to sigma_u^2
+        noise_share = 0.5
+        if skewness > 0.0:  # False for nan, from constant residuals
+            moments = 1.0 - variance_ratio * float(np.cbrt(skewness / c)) ** 2
+            noise_share = moments if moments > 0.0 else noise_share
 
-        # For production: E[skew(epsilon)] < 0; for cost: > 0
-        raw_sigma_u_cubed = (-m3 / c) if not self.cost else (m3 / c)
-
-        if raw_sigma_u_cubed > 0 and c > 0:
-            sigma_u_init = float(raw_sigma_u_cubed ** (1.0 / 3.0))
-            sigma_v_sq = var_e - (1.0 - 2.0 / np.pi) * sigma_u_init**2
-            if sigma_v_sq > 0:
-                sigma_v_init = float(np.sqrt(sigma_v_sq))
-            else:
-                sigma_v_init = float(np.sqrt(var_e / 2.0))
-                sigma_u_init = float(np.sqrt(var_e / 2.0))
-        else:
-            sigma_v_init = float(np.sqrt(var_e / 2.0))
-            sigma_u_init = float(np.sqrt(var_e / 2.0))
-
-        sigma_v_init = max(sigma_v_init, _MIN_SIGMA)
-        sigma_u_init = max(sigma_u_init, _MIN_SIGMA)
-
-        return np.concatenate(
-            [
-                beta_init,
-                [np.log(sigma_v_init), np.log(sigma_u_init)],
-            ]
-        )
+        shares = [noise_share, _LOW_NOISE_SHARE]
+        ratios: list[list[float]] = [[]]
+        if self.inefficiency == "truncated-normal":
+            # The likelihood can have several maxima in mu. A second share made
+            # the efficiencies less accurate here.
+            shares = [noise_share]
+            ratios = [[ratio] for ratio in _MU_RATIO_STARTS]
+        points = []
+        for share in shares:
+            sigma_v = max(float(np.sqrt(share)), _MIN_SIGMA)
+            sigma_u = max(float(np.sqrt((1.0 - share) / variance_ratio)), _MIN_SIGMA)
+            sigmas = [np.log(sigma_v), np.log(sigma_u)]
+            points += [np.array([*np.zeros(k), *sigmas, *ratio]) for ratio in ratios]
+        return points
 
     def _compute_epsilon(self, X: FloatArray, y: FloatArray) -> FloatArray:
         """Compute composed error residuals ``epsilon = y - Z @ beta``.
@@ -491,6 +499,48 @@ class ParametricSFA(BaseSFAEstimator):
                 result = result_nm
         return result
 
+    def _estimate(self, Z: FloatArray, y: FloatArray) -> tuple[FloatArray, float]:
+        """Maximise the likelihood on standardised data.
+
+        The optimiser stops early if the parameters have very different scales.
+        It therefore works on least squares residuals with a standard deviation
+        of 1 and on orthogonal columns. This also handles collinear columns.
+
+        Parameters
+        ----------
+        Z : FloatArray
+            Design matrix.
+        y : FloatArray
+            Observed output.
+
+        Returns
+        -------
+        tuple[FloatArray, float]
+            Estimates in the original units, in the order of
+            ``_neg_log_likelihood``, and the maximised log-likelihood.
+        """
+        n = len(y)
+        Q, to_beta = orthogonal_basis(Z)
+        k = Q.shape[1]
+        origin = Q.T @ y / n
+        residuals = y - Q @ origin
+        scale = float(np.std(residuals))
+        if scale <= np.finfo(float).eps * float(np.max(np.abs(y))):
+            scale = 1.0  # y is an exact function of the inputs
+        residuals = residuals / scale
+
+        candidates = [
+            self._optimise(start, Q, residuals)
+            for start in self._init_params(residuals, k)
+        ]
+        result = min(candidates, key=lambda r: float(np.nan_to_num(r.fun, nan=np.inf)))
+
+        params = result.x
+        log_sigmas = np.clip(params[k : k + 2], -MAX_LOG_SIGMA, MAX_LOG_SIGMA)
+        beta = to_beta @ (origin + scale * params[:k])
+        estimates = np.concatenate([beta, log_sigmas + np.log(scale), params[k + 2 :]])
+        return estimates, -float(result.fun) - n * float(np.log(scale))
+
     # -- public interface ---------------------------------------------------
 
     def fit(self, X: FloatArray, y: FloatArray) -> Self:
@@ -513,31 +563,15 @@ class ParametricSFA(BaseSFAEstimator):
         Z = build_design_matrix(X_val, self.frontier)
         n_obs = X_val.shape[0]
 
-        params0 = self._init_params(Z, y_val)
-        if self.inefficiency == "truncated-normal":
-            # The likelihood can have several maxima in mu.
-            candidates = [
-                self._optimise(np.append(params0, ratio), Z, y_val)
-                for ratio in _MU_RATIO_STARTS
-            ]
-            result = min(candidates, key=lambda r: float(r.fun))
-        else:
-            result = self._optimise(params0, Z, y_val)
-
-        # Unpack results
+        params, self.log_likelihood_ = self._estimate(Z, y_val)
         k = Z.shape[1]
-        self.coef_ = result.x[:k].copy()
-        self.sigma_v_ = float(
-            np.exp(np.clip(result.x[k], -MAX_LOG_SIGMA, MAX_LOG_SIGMA))
-        )
-        self.sigma_u_ = float(
-            np.exp(np.clip(result.x[k + 1], -MAX_LOG_SIGMA, MAX_LOG_SIGMA))
-        )
+        self.coef_ = params[:k].copy()
+        self.sigma_v_ = float(np.exp(params[k]))
+        self.sigma_u_ = float(np.exp(params[k + 1]))
         if self.inefficiency == "truncated-normal":
-            self.mu_ = float(result.x[k + 2]) * self.sigma_u_
+            self.mu_ = float(params[k + 2]) * self.sigma_u_
         elif hasattr(self, "mu_"):
             del self.mu_  # from an earlier fit with another distribution
-        self.log_likelihood_ = -float(result.fun)
         self.n_features_in_ = X_val.shape[1]
         self.is_fitted_ = True
         self._n_obs = n_obs
@@ -551,7 +585,7 @@ class ParametricSFA(BaseSFAEstimator):
         )
         self._covariance = coefficient_covariance(
             lambda params, design: self._neg_log_likelihood(params, design, y_val),
-            result.x,
+            params,
             Z,
             y_val,
             cost=self.cost,

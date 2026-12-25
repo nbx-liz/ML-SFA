@@ -16,12 +16,12 @@ All numbers below come from the tables at the end of this page.
 
 - **Translog is a safe default.** The largest gap to the best model is in the nonlinear scenario with little noise (n=300, sigma_v=0.05), where `NNFrontierSFA` has 12% less error.
 - **Cobb-Douglas is slightly better when it is true,** with up to 3% less error than translog. It has 28% more error in the nonlinear and 48% more in the saturating scenario with little noise.
-- **`NNFrontierSFA` is close to translog everywhere and better for the nonlinear frontier.** There it beats translog in 15 of 20 data sets with little noise and in 17 of 20 with n=1000, where the gain is only 3%. In all scenarios with sigma_u of at least 0.15, its error is at most 4% higher than that of translog. The price is a fit time of several seconds and coefficients that cannot be interpreted.
+- **`NNFrontierSFA` is close to translog where there is clear inefficiency, and better for the nonlinear frontier.** In the nonlinear scenarios it beats translog in 15 of 20 data sets with little noise and in 17 of 20 with n=1000, where the gain is only 3%. In all scenarios with sigma_u of at least 0.15, its ratio to translog is at most 1.04. The price is a fit time of 5 to 70 seconds and coefficients that cannot be interpreted.
 - **`NNFrontierSFA` can miss the noise in small samples or with little noise:** in 12 of 80 fits with n=100 and in 13 of 80 with sigma_v=0.05, its sigma_v is near 0. It then counts every deviation from the frontier as inefficiency, and `fit` warns. A larger `finetune_penalty` may help.
-- **`KernelSFA` has 12 to 75% more error than translog** in all scenarios with sigma_u of at least 0.15, and it reports inefficiency where there is almost none (sigma_u=0.01). With n=100, or with little noise, about a quarter of its local fits contain no noise at all. The default bandwidth may be too small.
+- **`KernelSFA` has 11 to 75% more error than translog** in all scenarios with sigma_u of at least 0.15, and it reports inefficiency where there is almost none (sigma_u=0.01). With n=100, or with little noise, about a quarter of its local fits contain no noise at all. The default bandwidth may be too small.
 - **`BARTFrontierSFA` has about the same error as `NNFrontierSFA`** in the only scenario where it was tested, n=300 with sigma_v=0.15 and sigma_u=0.3. Its 95% credible intervals contain the true efficiency for a median of 94 to 95% of the firms. The default number of draws is too small: R-hat is above 1.05 in all 80 fits, while 1.01 is the usual limit. Larger `n_tune` and `n_draws` should help, but this was not tested; check R-hat before you rely on a single fit. [Issue 39](https://github.com/nbx-liz/ML-SFA/issues/39) tracks this.
 - **More noise than inefficiency makes ranking firms nearly impossible.** With sigma_v=0.30 and sigma_u=0.15, the rank correlation with the true efficiency is below 0.3 for every model.
-- **Almost no inefficiency is hard to recognise.** With sigma_u=0.01, translog reports sigma_u near 0 in 10 to 16 of 20 data sets, and `NNFrontierSFA` in 12 to 14. In the others both can report clear inefficiency that does not exist.
+- **Almost no inefficiency is hard to recognise.** With sigma_u=0.01, translog reports sigma_u near 0 in 12 to 16 of 20 data sets, and `NNFrontierSFA` in 12 to 14. In the others both can report clear inefficiency that does not exist.
 
 ## How the comparison was made
 
@@ -70,10 +70,10 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 
 | Model | Efficiency RMSE, median (quartiles) | Ratio to translog | Better than translog | Rank correlation | Frontier RMSE | sigma_u near 0 | sigma_v near 0 | Failed fits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cobb-Douglas | 0.008 (0.008-0.070) | 1.08 | 4 of 20 | 0.04 | 0.018 | 13 of 20 | 0 of 20 | 0 |
-| Translog | 0.008 (0.007-0.058) | 1.00 | - | 0.03 | 0.026 | 13 of 20 | 0 of 20 | 0 |
-| Kernel | 0.089 (0.074-0.094) | 8.32 | 1 of 20 | 0.00 | 0.083 | 0 of 20 | 0 of 20 | 0 |
-| NN | 0.010 (0.010-0.057) | 1.30 | 3 of 20 | 0.03 | 0.034 | 12 of 20 | 0 of 20 | 0 |
+| Cobb-Douglas | 0.009 (0.008-0.070) | 1.01 | 5 of 20 | 0.04 | 0.019 | 13 of 20 | 0 of 20 | 0 |
+| Translog | 0.009 (0.009-0.058) | 1.00 | - | 0.03 | 0.026 | 13 of 20 | 0 of 20 | 0 |
+| Kernel | 0.089 (0.074-0.094) | 7.10 | 1 of 20 | 0.00 | 0.083 | 0 of 20 | 0 of 20 | 0 |
+| NN | 0.010 (0.010-0.057) | 1.11 | 4 of 20 | 0.03 | 0.034 | 12 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.15, sigma_u=0.3**
 
@@ -82,17 +82,17 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | Cobb-Douglas | 0.087 (0.084-0.090) | 0.98 | 15 of 20 | 0.73 | 0.030 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.088 (0.084-0.092) | 1.00 | - | 0.73 | 0.043 | 0 of 20 | 0 of 20 | 0 |
 | Kernel | 0.127 (0.121-0.140) | 1.49 | 0 of 20 | 0.46 | 0.121 | 0 of 20 | 0 of 20 | 0 |
-| NN | 0.090 (0.084-0.092) | 1.01 | 5 of 20 | 0.72 | 0.047 | 0 of 20 | 0 of 20 | 0 |
+| NN | 0.090 (0.084-0.092) | 1.01 | 6 of 20 | 0.72 | 0.047 | 0 of 20 | 0 of 20 | 0 |
 | BART | 0.090 (0.089-0.095) | 1.03 | 6 of 20 | 0.71 | 0.068 | 0 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.3, sigma_u=0.15**
 
 | Model | Efficiency RMSE, median (quartiles) | Ratio to translog | Better than translog | Rank correlation | Frontier RMSE | sigma_u near 0 | sigma_v near 0 | Failed fits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cobb-Douglas | 0.123 (0.087-0.133) | 1.00 | 6 of 20 | 0.28 | 0.105 | 9 of 20 | 0 of 20 | 0 |
-| Translog | 0.122 (0.108-0.132) | 1.00 | - | 0.27 | 0.113 | 8 of 20 | 0 of 20 | 0 |
-| Kernel | 0.149 (0.136-0.159) | 1.20 | 4 of 20 | 0.05 | 0.161 | 0 of 20 | 0 of 20 | 0 |
-| NN | 0.132 (0.121-0.139) | 1.03 | 5 of 20 | 0.24 | 0.123 | 12 of 20 | 0 of 20 | 0 |
+| Cobb-Douglas | 0.124 (0.086-0.135) | 1.00 | 12 of 20 | 0.28 | 0.106 | 9 of 20 | 0 of 20 | 0 |
+| Translog | 0.124 (0.108-0.135) | 1.00 | - | 0.27 | 0.116 | 10 of 20 | 0 of 20 | 0 |
+| Kernel | 0.149 (0.136-0.159) | 1.17 | 4 of 20 | 0.05 | 0.161 | 0 of 20 | 0 of 20 | 0 |
+| NN | 0.132 (0.121-0.139) | 1.02 | 5 of 20 | 0.24 | 0.123 | 12 of 20 | 0 of 20 | 0 |
 
 **n=1000, sigma_v=0.15, sigma_u=0.3**
 
@@ -127,10 +127,10 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 
 | Model | Efficiency RMSE, median (quartiles) | Ratio to translog | Better than translog | Rank correlation | Frontier RMSE | sigma_u near 0 | sigma_v near 0 | Failed fits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cobb-Douglas | 0.008 (0.008-0.060) | 1.07 | 6 of 20 | 0.04 | 0.019 | 12 of 20 | 0 of 20 | 0 |
-| Translog | 0.007 (0.007-0.071) | 1.00 | - | 0.04 | 0.023 | 12 of 20 | 0 of 20 | 0 |
-| Kernel | 0.079 (0.072-0.091) | 9.51 | 2 of 20 | 0.02 | 0.081 | 0 of 20 | 0 of 20 | 0 |
-| NN | 0.010 (0.010-0.063) | 1.38 | 3 of 20 | 0.05 | 0.030 | 14 of 20 | 0 of 20 | 0 |
+| Cobb-Douglas | 0.009 (0.008-0.060) | 1.01 | 9 of 20 | 0.04 | 0.020 | 14 of 20 | 0 of 20 | 0 |
+| Translog | 0.009 (0.008-0.071) | 1.00 | - | 0.04 | 0.024 | 14 of 20 | 0 of 20 | 0 |
+| Kernel | 0.079 (0.072-0.091) | 7.90 | 2 of 20 | 0.02 | 0.081 | 0 of 20 | 0 of 20 | 0 |
+| NN | 0.010 (0.010-0.063) | 1.13 | 3 of 20 | 0.05 | 0.030 | 14 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.15, sigma_u=0.3**
 
@@ -146,10 +146,10 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 
 | Model | Efficiency RMSE, median (quartiles) | Ratio to translog | Better than translog | Rank correlation | Frontier RMSE | sigma_u near 0 | sigma_v near 0 | Failed fits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cobb-Douglas | 0.124 (0.102-0.133) | 1.01 | 4 of 20 | 0.28 | 0.110 | 9 of 20 | 0 of 20 | 0 |
-| Translog | 0.121 (0.094-0.132) | 1.00 | - | 0.28 | 0.111 | 6 of 20 | 0 of 20 | 0 |
-| Kernel | 0.140 (0.131-0.145) | 1.12 | 5 of 20 | 0.07 | 0.151 | 0 of 20 | 0 of 20 | 0 |
-| NN | 0.132 (0.114-0.138) | 1.03 | 6 of 20 | 0.24 | 0.129 | 12 of 20 | 0 of 20 | 0 |
+| Cobb-Douglas | 0.125 (0.102-0.137) | 1.00 | 6 of 20 | 0.28 | 0.111 | 9 of 20 | 0 of 20 | 0 |
+| Translog | 0.123 (0.094-0.134) | 1.00 | - | 0.28 | 0.112 | 9 of 20 | 0 of 20 | 0 |
+| Kernel | 0.140 (0.131-0.145) | 1.11 | 7 of 20 | 0.07 | 0.151 | 0 of 20 | 0 of 20 | 0 |
+| NN | 0.132 (0.114-0.138) | 1.02 | 6 of 20 | 0.24 | 0.129 | 12 of 20 | 0 of 20 | 0 |
 
 **n=1000, sigma_v=0.15, sigma_u=0.3**
 
@@ -184,16 +184,16 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 
 | Model | Efficiency RMSE, median (quartiles) | Ratio to translog | Better than translog | Rank correlation | Frontier RMSE | sigma_u near 0 | sigma_v near 0 | Failed fits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cobb-Douglas | 0.015 (0.008-0.083) | 1.04 | 8 of 20 | 0.02 | 0.076 | 9 of 20 | 0 of 20 | 0 |
-| Translog | 0.009 (0.007-0.045) | 1.00 | - | 0.02 | 0.031 | 10 of 20 | 0 of 20 | 0 |
-| Kernel | 0.094 (0.079-0.099) | 7.86 | 1 of 20 | -0.00 | 0.085 | 0 of 20 | 0 of 20 | 0 |
-| NN | 0.010 (0.010-0.056) | 1.21 | 5 of 20 | 0.03 | 0.030 | 13 of 20 | 0 of 20 | 0 |
+| Cobb-Douglas | 0.015 (0.009-0.083) | 0.98 | 12 of 20 | 0.02 | 0.076 | 10 of 20 | 0 of 20 | 0 |
+| Translog | 0.010 (0.009-0.045) | 1.00 | - | 0.02 | 0.031 | 12 of 20 | 0 of 20 | 0 |
+| Kernel | 0.094 (0.079-0.099) | 7.27 | 1 of 20 | -0.00 | 0.085 | 0 of 20 | 0 of 20 | 0 |
+| NN | 0.010 (0.010-0.056) | 1.10 | 4 of 20 | 0.03 | 0.030 | 13 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.15, sigma_u=0.3**
 
 | Model | Efficiency RMSE, median (quartiles) | Ratio to translog | Better than translog | Rank correlation | Frontier RMSE | sigma_u near 0 | sigma_v near 0 | Failed fits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cobb-Douglas | 0.092 (0.089-0.097) | 1.05 | 2 of 20 | 0.70 | 0.077 | 0 of 20 | 0 of 20 | 0 |
+| Cobb-Douglas | 0.092 (0.089-0.097) | 1.05 | 3 of 20 | 0.70 | 0.077 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.086 (0.085-0.092) | 1.00 | - | 0.72 | 0.046 | 0 of 20 | 0 of 20 | 0 |
 | Kernel | 0.127 (0.120-0.140) | 1.46 | 0 of 20 | 0.46 | 0.124 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.091 (0.084-0.092) | 1.00 | 7 of 20 | 0.72 | 0.042 | 0 of 20 | 0 of 20 | 0 |
@@ -203,10 +203,10 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 
 | Model | Efficiency RMSE, median (quartiles) | Ratio to translog | Better than translog | Rank correlation | Frontier RMSE | sigma_u near 0 | sigma_v near 0 | Failed fits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cobb-Douglas | 0.124 (0.104-0.133) | 1.01 | 6 of 20 | 0.26 | 0.130 | 9 of 20 | 0 of 20 | 0 |
-| Translog | 0.121 (0.088-0.129) | 1.00 | - | 0.27 | 0.114 | 7 of 20 | 0 of 20 | 0 |
-| Kernel | 0.148 (0.137-0.157) | 1.22 | 4 of 20 | 0.05 | 0.163 | 0 of 20 | 0 of 20 | 0 |
-| NN | 0.127 (0.111-0.137) | 1.04 | 4 of 20 | 0.24 | 0.118 | 11 of 20 | 0 of 20 | 0 |
+| Cobb-Douglas | 0.125 (0.104-0.134) | 1.00 | 10 of 20 | 0.26 | 0.131 | 10 of 20 | 0 of 20 | 0 |
+| Translog | 0.123 (0.088-0.134) | 1.00 | - | 0.27 | 0.118 | 10 of 20 | 0 of 20 | 0 |
+| Kernel | 0.148 (0.137-0.157) | 1.18 | 4 of 20 | 0.05 | 0.163 | 0 of 20 | 0 of 20 | 0 |
+| NN | 0.127 (0.111-0.137) | 1.02 | 4 of 20 | 0.24 | 0.118 | 11 of 20 | 0 of 20 | 0 |
 
 **n=1000, sigma_v=0.15, sigma_u=0.3**
 
@@ -224,7 +224,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | Model | Efficiency RMSE, median (quartiles) | Ratio to translog | Better than translog | Rank correlation | Frontier RMSE | sigma_u near 0 | sigma_v near 0 | Failed fits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.109 (0.102-0.121) | 1.00 | 10 of 20 | 0.66 | 0.137 | 2 of 20 | 0 of 20 | 0 |
-| Translog | 0.111 (0.103-0.129) | 1.00 | - | 0.69 | 0.113 | 2 of 20 | 2 of 20 | 0 |
+| Translog | 0.111 (0.103-0.129) | 1.00 | - | 0.69 | 0.112 | 2 of 20 | 2 of 20 | 0 |
 | Kernel | 0.143 (0.128-0.161) | 1.21 | 4 of 20 | 0.42 | 0.141 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.115 (0.100-0.130) | 1.01 | 8 of 20 | 0.69 | 0.119 | 2 of 20 | 5 of 20 | 0 |
 
@@ -241,10 +241,10 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 
 | Model | Efficiency RMSE, median (quartiles) | Ratio to translog | Better than translog | Rank correlation | Frontier RMSE | sigma_u near 0 | sigma_v near 0 | Failed fits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cobb-Douglas | 0.008 (0.007-0.008) | 1.03 | 6 of 20 | 0.02 | 0.122 | 20 of 20 | 0 of 20 | 0 |
-| Translog | 0.008 (0.007-0.008) | 1.00 | - | 0.04 | 0.076 | 16 of 20 | 0 of 20 | 0 |
-| Kernel | 0.097 (0.083-0.106) | 10.81 | 0 of 20 | 0.01 | 0.102 | 0 of 20 | 0 of 20 | 0 |
-| NN | 0.010 (0.010-0.062) | 1.33 | 2 of 20 | 0.03 | 0.061 | 12 of 20 | 0 of 20 | 0 |
+| Cobb-Douglas | 0.009 (0.008-0.009) | 0.98 | 16 of 20 | 0.02 | 0.122 | 20 of 20 | 0 of 20 | 0 |
+| Translog | 0.009 (0.009-0.010) | 1.00 | - | 0.04 | 0.076 | 16 of 20 | 0 of 20 | 0 |
+| Kernel | 0.097 (0.083-0.106) | 9.74 | 0 of 20 | 0.01 | 0.102 | 0 of 20 | 0 of 20 | 0 |
+| NN | 0.010 (0.010-0.062) | 1.11 | 2 of 20 | 0.03 | 0.061 | 12 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.15, sigma_u=0.3**
 
@@ -260,10 +260,10 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 
 | Model | Efficiency RMSE, median (quartiles) | Ratio to translog | Better than translog | Rank correlation | Frontier RMSE | sigma_u near 0 | sigma_v near 0 | Failed fits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cobb-Douglas | 0.125 (0.122-0.133) | 1.00 | 9 of 20 | 0.26 | 0.172 | 11 of 20 | 0 of 20 | 0 |
-| Translog | 0.126 (0.120-0.131) | 1.00 | - | 0.26 | 0.142 | 7 of 20 | 0 of 20 | 0 |
-| Kernel | 0.150 (0.137-0.160) | 1.18 | 3 of 20 | 0.06 | 0.163 | 0 of 20 | 0 of 20 | 0 |
-| NN | 0.127 (0.115-0.139) | 1.04 | 4 of 20 | 0.25 | 0.138 | 12 of 20 | 0 of 20 | 0 |
+| Cobb-Douglas | 0.127 (0.123-0.134) | 1.00 | 14 of 20 | 0.26 | 0.173 | 15 of 20 | 0 of 20 | 0 |
+| Translog | 0.127 (0.124-0.135) | 1.00 | - | 0.26 | 0.143 | 12 of 20 | 0 of 20 | 0 |
+| Kernel | 0.150 (0.137-0.160) | 1.13 | 4 of 20 | 0.06 | 0.163 | 0 of 20 | 0 of 20 | 0 |
+| NN | 0.127 (0.115-0.139) | 1.02 | 4 of 20 | 0.25 | 0.138 | 12 of 20 | 0 of 20 | 0 |
 
 **n=1000, sigma_v=0.15, sigma_u=0.3**
 
@@ -280,8 +280,8 @@ Seconds of the fastest fit on one processor core. Other programs were running, s
 
 | Model | n=100 | n=300 | n=1000 |
 | --- | --- | --- | --- |
-| Cobb-Douglas | 0.003 | 0.003 | 0.005 |
-| Translog | 0.009 | 0.007 | 0.02 |
+| Cobb-Douglas | 0.004 | 0.004 | 0.007 |
+| Translog | 0.006 | 0.007 | 0.01 |
 | Kernel | 0.4 | 1 | 6 |
 | NN | 5 | 6 | 14 |
 | BART | - | 105 | - |
