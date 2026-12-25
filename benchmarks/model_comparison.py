@@ -57,6 +57,7 @@ FIELDS = (
 # New processes read the thread limits of main() before they load NumPy.
 _SPAWN = get_context("spawn")
 COLLAPSED = 0.01  # sigma_u below this counts as "no inefficiency found"
+NO_NOISE = 1e-3  # sigma_v below this counts as no noise
 
 
 @dataclass(frozen=True, order=True)
@@ -133,21 +134,26 @@ def make_model(name: str, seed: int) -> Any:
 def run_task(task: Task) -> dict[str, Any]:
     """Fit one model and measure it against the truth."""
     row: dict[str, Any] = {name: getattr(task, name) for name in KEY}
-    X, y, te, frontier = make_data(task)
-    start = time.perf_counter()
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            model = make_model(task.model, task.seed).fit(X, y)
-            te_hat = model.efficiency(X, y)
-            frontier_hat = model.predict(X)
-        if not (np.all(np.isfinite(te_hat)) and np.all(np.isfinite(frontier_hat))):
-            msg = "estimates are not finite"
-            raise FloatingPointError(msg)
+            return row | _measure(task)
     except Exception as error:  # recorded as a failed fit and counted in the report
         return {**row, "error": f"{type(error).__name__}: {error}"[:200]}
-    row |= {
-        "seconds": time.perf_counter() - start,
+
+
+def _measure(task: Task) -> dict[str, Any]:
+    X, y, te, frontier = make_data(task)
+    start = time.perf_counter()
+    model = make_model(task.model, task.seed).fit(X, y)
+    te_hat = model.efficiency(X, y)
+    frontier_hat = model.predict(X)
+    seconds = time.perf_counter() - start
+    if not (np.all(np.isfinite(te_hat)) and np.all(np.isfinite(frontier_hat))):
+        msg = "estimates are not finite"
+        raise FloatingPointError(msg)
+    row = {
+        "seconds": seconds,
         "rmse_te": _rmse(te_hat, te),
         "rank_corr": (
             float(spearmanr(te_hat, te).statistic) if np.ptp(te_hat) > 0.0 else 0.0
@@ -157,7 +163,7 @@ def run_task(task: Task) -> dict[str, Any]:
         "sigma_u_hat": model.sigma_u_,
     }
     if task.model == "Kernel":
-        row["local_noise_zero"] = float(np.mean(model._sigma_v_local < 1e-3))
+        row["local_noise_zero"] = float(np.mean(model._sigma_v_local < NO_NOISE))
     if task.model == "BART":
         import arviz as az
 
@@ -186,6 +192,11 @@ def run(tasks: Iterable[Task], path: Path, jobs: int) -> None:
     """Run all tasks that are not in *path* yet and append their results."""
     done: set[Task] = set()
     if path.exists():
+        # An interrupted run can leave a half-written last line.
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text[: text.rfind("\n") + 1], encoding="utf-8", newline="\n")
+    new_file = not path.exists() or path.stat().st_size == 0
+    if not new_file:
         done = {
             Task(*key)
             for key in load(path)[list(KEY)].itertuples(index=False, name=None)
@@ -194,7 +205,6 @@ def run(tasks: Iterable[Task], path: Path, jobs: int) -> None:
     # Slow fits first, so that no process is left with a long one at the end.
     todo.sort(key=lambda t: (t.model != "BART", t.model != "NN", -t.n_obs))
     path.parent.mkdir(parents=True, exist_ok=True)
-    new_file = not path.exists()
     with path.open("a", newline="") as file:
         writer = csv.DictWriter(file, FIELDS, lineterminator="\n")
         if new_file:
@@ -245,6 +255,7 @@ def _summary(data: pd.DataFrame) -> list[list[str]]:
                 f"{ok['rank_corr'].median():.2f}",
                 f"{ok['rmse_frontier'].median():.3f}",
                 f"{int((ok['sigma_u_hat'] < COLLAPSED).sum())} of {len(ok)}",
+                f"{int((ok['sigma_v_hat'] < NO_NOISE).sum())} of {len(ok)}",
                 str(len(part) - len(ok)),
             ]
         )
@@ -261,6 +272,7 @@ def report(data: pd.DataFrame) -> str:
         "Rank correlation",
         "Frontier RMSE",
         "sigma_u near 0",
+        "sigma_v near 0",
         "Failed fits",
     ]
     out = []

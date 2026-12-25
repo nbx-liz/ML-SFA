@@ -83,6 +83,9 @@ for result in results:
   a known property of SFA.
 - `inefficiency="truncated-normal"` estimates one more parameter, `mu_`, which is
   imprecise in small samples.
+- `NNFrontierSFA` often estimates the noise as almost zero with about 100
+  observations or with little noise. It then counts every deviation from the
+  frontier as inefficiency. Check `sigma_v_` after the fit.
 - `KernelSFA` supports only half-normal inefficiency and a Gaussian kernel. It
   estimates the noise as almost zero for some observations, and fits one model
   per observation, so it is slow on large data.

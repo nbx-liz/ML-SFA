@@ -70,7 +70,59 @@ def test_failed_fit_is_counted(
 
     task = script.Task("translog", 60, 0.15, 0.3, 0, "Translog")
     monkeypatch.setattr(script, "make_model", broken)
-    assert script.run_task(task)["error"] == "RuntimeError: Translog"
+    failed = script.run_task(task)
+    assert failed["error"] == "RuntimeError: Translog"
+
+    data = script.load(script.CSV_PATH)
+    scenario = data[
+        (data.frontier == "translog") & (data.n_obs == 100) & (data.model != "BART")
+    ].copy()
+    row = scenario.index[scenario.model == "NN"][0]
+    scenario.loc[row, "error"] = failed["error"]
+    scenario.loc[row, "rmse_te"] = np.nan
+    counts = {line[0]: line[-1] for line in script._summary(scenario)}
+    assert counts == {"Cobb-Douglas": "0", "Translog": "0", "Kernel": "0", "NN": "1"}
+
+
+@pytest.mark.parametrize("rest", ["", "translog,60,0.1", "\n"])
+def test_resume_after_interruption(
+    script: ModuleType, tmp_path: Path, rest: str
+) -> None:
+    """A half-written last line, or an empty file, does not stop a new run."""
+    tasks = [script.Task("translog", 60, 0.15, 0.3, s, "Translog") for s in range(3)]
+    path = tmp_path / "results.csv"
+    if rest == "":
+        path.touch()
+    else:
+        script.run(tasks[:2], path, jobs=1)
+        path.write_text(path.read_text().rstrip("\n") + "\n" + rest.strip("\n"))
+    script.run(tasks, path, jobs=1)
+    data = script.load(path)
+    assert sorted(data["seed"]) == [0, 1, 2]
+    assert data["rmse_te"].notna().all()
+
+
+def test_measures(script: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A model that knows the truth has no error and perfect ranks."""
+    task = script.Task("nonlinear", 60, 0.15, 0.3, 0, "Translog")
+    _, _, te, frontier = script.make_data(task)
+
+    class Oracle:
+        sigma_v_, sigma_u_ = 0.15, 0.3
+
+        def fit(self, X: object, y: object) -> Oracle:
+            return self
+
+        def efficiency(self, X: object, y: object) -> np.ndarray:
+            return te
+
+        def predict(self, X: object) -> np.ndarray:
+            return frontier
+
+    monkeypatch.setattr(script, "make_model", lambda *_: Oracle())
+    row = script.run_task(task)
+    assert row["rmse_te"] == row["rmse_frontier"] == 0.0
+    assert row["rank_corr"] == pytest.approx(1.0)
 
 
 @pytest.mark.parametrize(
