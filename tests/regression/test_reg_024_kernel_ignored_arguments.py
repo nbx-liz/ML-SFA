@@ -56,10 +56,10 @@ def test_failed_local_fit_uses_fallback() -> None:
     """L-BFGS-B stops at a worse point than its start for this observation."""
     ds = simulate_sfa(n_obs=300, n_inputs=2, sigma_v=0.1, sigma_u=0.3, seed=0)
     index = 179
-    model = KernelSFA(seed=0)
+    model = KernelSFA(bandwidth="scott", seed=0)
     rng = np.random.default_rng(0)
     rng.normal(size=(index, 5))  # draws used by the observations before it
-    h = model._compute_bandwidth(ds.X)
+    h = model._compute_bandwidth(ds.X, ds.y)
     _, sigma_v, sigma_u, log_likelihood = model._fit_local(ds.X, ds.y, index, h, rng)
     assert -1.0 < log_likelihood < 5.0
     assert 0.0 < sigma_v < 1.0
@@ -78,7 +78,7 @@ def test_fallback_keeps_the_better_result(monkeypatch: pytest.MonkeyPatch) -> No
         kernel_frontier, "minimize", lambda *_, method, **__: outcomes[method]
     )
     model = KernelSFA(seed=0)
-    h = model._compute_bandwidth(ds.X)
+    h = model._compute_bandwidth(ds.X, ds.y)
     fit = model._fit_local(ds.X, ds.y, 0, h, np.random.default_rng(0))
     assert fit[0] == 1.0
     assert fit[3] == -1.0
