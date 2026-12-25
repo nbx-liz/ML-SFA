@@ -7,6 +7,7 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.optimize import OptimizeResult
 from scipy.stats import norm
 
 from ml_sfa._types import FloatArray, FrontierType, InefficiencyType
@@ -215,12 +216,35 @@ def test_size_in_small_samples(cost: bool, collinear: bool) -> None:
     assert rejected / 300 <= 0.08
 
 
+def _fit_without_inefficiency(
+    X: FloatArray,
+    y: FloatArray,
+    dist: InefficiencyType,
+    cost: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> ParametricSFA:
+    """Replace the optimiser by one that stops at least squares."""
+
+    def stop(
+        self: ParametricSFA, start: FloatArray, Z: FloatArray, y: FloatArray
+    ) -> OptimizeResult:
+        x = start.copy()
+        x[Z.shape[1] :] = 0.0
+        x[Z.shape[1] + 1] = -12.0
+        return OptimizeResult(x=x, fun=self._neg_log_likelihood(x, Z, y))
+
+    monkeypatch.setattr(ParametricSFA, "_optimise", stop)
+    return ParametricSFA(inefficiency=dist, cost=cost).fit(X, y)
+
+
 @pytest.mark.parametrize("cost", [False, True])
 @pytest.mark.parametrize("dist", DISTRIBUTIONS)
-def test_stop_at_no_inefficiency_is_noticed(dist: InefficiencyType, cost: bool) -> None:
-    """For large values of y, the optimiser stops although the data are skewed."""
+def test_stop_at_no_inefficiency_is_noticed(
+    dist: InefficiencyType, cost: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The optimiser stops at sigma_u near 0 although the data are skewed."""
     X, y = simulate(0, cost=cost)
-    model = ParametricSFA(inefficiency=dist, cost=cost).fit(X, 1000.0 * y)
+    model = _fit_without_inefficiency(X, y, dist, cost, monkeypatch)
     with pytest.warns(UserWarning, match="maximum"):
         assert model.coef_table()["std_error"].isna().all()
     if dist != "truncated-normal":
@@ -284,9 +308,13 @@ def test_two_level_input_in_a_translog_model() -> None:
     assert model.inefficiency_test().p_value < 0.05
 
 
-def test_collinear_inputs_do_not_hide_an_early_stop() -> None:
+def test_collinear_inputs_do_not_hide_an_early_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     X, y = simulate(0)
-    model = ParametricSFA().fit(np.column_stack([X, X[:, 0]]), 1000.0 * y)
+    model = _fit_without_inefficiency(
+        np.column_stack([X, X[:, 0]]), y, "half-normal", False, monkeypatch
+    )
     with pytest.warns(UserWarning, match="maximum"):
         assert np.isnan(model.inefficiency_test().p_value)
 
@@ -304,13 +332,13 @@ def test_mu_on_its_bound_gives_nan() -> None:
         assert model.coef_table()["std_error"].isna().all()
 
 
-@pytest.mark.parametrize("max_iter", [1, 12])
+@pytest.mark.parametrize("max_iter", [1, 5])
 def test_early_stop_gives_nan(max_iter: int) -> None:
     """Fits worse and better than least squares, but not at the maximum."""
     X, y = simulate(0)
     model = ParametricSFA("translog", max_iter=max_iter).fit(X, y)
     Z = build_design_matrix(X, "translog")
-    assert (model.log_likelihood_ > normal_log_likelihood(Z, y)) == (max_iter == 12)
+    assert (model.log_likelihood_ > normal_log_likelihood(Z, y)) == (max_iter == 5)
     with pytest.warns(UserWarning, match="maximum"):
         assert model.coef_table()["std_error"].isna().all()
     with pytest.warns(UserWarning, match="maximum"):
@@ -324,6 +352,14 @@ def test_collinear_inputs_give_nan() -> None:
     model = ParametricSFA().fit(np.column_stack([X, X[:, 0]]), y)
     with pytest.warns(UserWarning, match="collinear"):
         assert model.coef_table()["std_error"].isna().all()
+
+
+def test_collinear_inputs_without_inefficiency() -> None:
+    X, y = simulate(0, sigma_u=0.5, cost=True)  # skewed the wrong way
+    model = ParametricSFA().fit(np.column_stack([X, X[:, 0]]), y)
+    with pytest.warns(UserWarning, match="collinear"):
+        assert model.coef_table()["std_error"].isna().all()
+    assert model.inefficiency_test().p_value == 1.0
 
 
 def test_fit_and_regular_table_do_not_warn() -> None:

@@ -262,17 +262,17 @@ def test_truncated_normal_does_not_win_by_a_constant() -> None:
 def test_several_starts_are_used(monkeypatch: pytest.MonkeyPatch) -> None:
     """A single start ends in a worse maximum for this sample."""
     ds = simulate_sfa(
-        n_obs=1000,
+        n_obs=100,
         n_inputs=2,
-        sigma_v=0.01,
+        sigma_v=0.05,
         sigma_u=0.3,
-        inefficiency_dist="exponential",
-        seed=7,
+        inefficiency_dist="truncated-normal",
+        seed=32,
     )
-    model = ParametricSFA(inefficiency="truncated-normal").fit(ds.X, ds.y)
+    model = ParametricSFA("translog", "truncated-normal").fit(ds.X, ds.y)
     monkeypatch.setattr("ml_sfa.models.parametric._MU_RATIO_STARTS", (0.0,))
-    single = ParametricSFA(inefficiency="truncated-normal").fit(ds.X, ds.y)
-    assert model.log_likelihood() > single.log_likelihood() + 10.0
+    single = ParametricSFA("translog", "truncated-normal").fit(ds.X, ds.y)
+    assert model.log_likelihood() > single.log_likelihood() + 2.0
 
 
 @pytest.mark.parametrize("log_sigma_u", [-180.0, -800.0, 800.0])

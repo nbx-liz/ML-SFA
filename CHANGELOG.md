@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   weights of the network, and trains until convergence (`finetune_epochs=100`).
   It finds no noise less often, and `fit` warns when that happens. Results
   change. (#43)
+- `ParametricSFA` standardises the data for the optimiser, uses two starting
+  points and has a stricter default tolerance (`tol=1e-10`). Results change
+  slightly for data in usual units, and clearly where the optimiser stopped
+  too early before. (#44)
 - `NNFrontierSFA` standardises its inputs internally, so results differ from
   v0.1.0 for both values of `monotonic`. (#22)
 - `KernelSFA` raises `ValueError` for values of `inefficiency`, `kernel` and
@@ -38,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ParametricSFA` stopped before the maximum of the likelihood for large values
+  of `y`, and for translog frontiers with inputs in large units. It then often
+  found no inefficiency. (#44)
 - `NNFrontierSFA` with `monotonic=True` (the default) could only represent convex
   frontiers, so efficiency estimates were far off. It now represents increasing
   frontiers of any curvature. (#22)
