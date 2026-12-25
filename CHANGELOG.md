@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Results for a given seed differ from v0.1.0. (#18)
 - `BARTFrontierSFA` reports the log-likelihood of the chosen inefficiency
   distribution. It always used half-normal before. (#25)
+- `BARTFrontierSFA` no longer leaves a process behind after each fit, which held
+  about 1.7 GB with default settings. (#36)
 - `inefficiency="truncated-normal"` now estimates the location `mu_` in
   `ParametricSFA` and `NNFrontierSFA`. Its log-likelihood was too high, so AIC
   and BIC favoured it over half-normal. (#23)

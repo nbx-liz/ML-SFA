@@ -33,6 +33,13 @@ __all__ = ["BARTFrontierSFA"]
 _FRONTIER_TYPE = "bart"
 
 
+class _DiscardedTrees(list[object]):
+    """Tree storage that stays empty, because the trees are never used."""
+
+    def append(self, trees: object) -> None:
+        """Ignore the trees of one draw."""
+
+
 class BARTFrontierSFA(BaseSFAEstimator):
     """BART-based Stochastic Frontier Analysis estimator.
 
@@ -140,6 +147,9 @@ class BARTFrontierSFA(BaseSFAEstimator):
 
             # BART frontier
             mu = pmb.BART("mu", X=X, Y=y, m=self.n_trees)
+            # By default the trees of every draw go to a list in a separate
+            # process, which keeps them as long as the model exists.
+            type(mu.owner.op).all_trees = _DiscardedTrees()
 
             # Latent inefficiency
             if self.inefficiency == "half-normal":
