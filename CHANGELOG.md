@@ -28,7 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ParametricSFA` standardises the data for the optimiser, has new starting
   points and a stricter default tolerance (`tol=1e-10`). Results change. In
   usual units the change is mostly small, but with little noise or in small
-  samples the fit can end in another maximum of the likelihood. (#44)
+  samples the fit can end in another maximum of the likelihood. With much
+  noise, truncated-normal models have a larger error of the efficiencies than
+  before, because the optimiser no longer stops early. (#44)
 - `NNFrontierSFA` standardises its inputs internally, so results differ from
   v0.1.0 for both values of `monotonic`. (#22)
 - `KernelSFA` raises `ValueError` for values of `inefficiency`, `kernel` and

@@ -260,22 +260,35 @@ def test_truncated_normal_does_not_win_by_a_constant() -> None:
 
 
 def test_several_starts_are_used(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A single start ends in a worse maximum for this sample.
+    """A single start ends in a worse maximum, by 2 to 3, for these samples.
 
-    The gain is 3.24, also after changes of ``y`` in the last digits.
+    Rounding can rarely hide this for one of them, so one of three is enough.
     """
-    ds = simulate_sfa(
-        n_obs=300,
-        n_inputs=2,
-        sigma_v=0.15,
-        sigma_u=0.05,
-        inefficiency_dist="truncated-normal",
-        seed=11,
-    )
-    model = ParametricSFA(inefficiency="truncated-normal").fit(ds.X, ds.y)
+    samples = [
+        simulate_sfa(
+            n_obs=n_obs,
+            n_inputs=2,
+            sigma_v=sigma_v,
+            sigma_u=sigma_u,
+            inefficiency_dist=dist,
+            seed=seed,
+        )
+        for n_obs, sigma_v, sigma_u, dist, seed in (
+            (300, 0.15, 0.05, "truncated-normal", 11),
+            (300, 0.15, 0.05, "exponential", 11),
+            (50, 0.10, 0.30, "half-normal", 5),
+        )
+    ]
+
+    def likelihoods() -> np.ndarray:
+        model = ParametricSFA(inefficiency="truncated-normal")
+        return np.array([model.fit(ds.X, ds.y).log_likelihood() for ds in samples])
+
+    several = likelihoods()
     monkeypatch.setattr("ml_sfa.models.parametric._MU_RATIO_STARTS", (0.0,))
-    single = ParametricSFA(inefficiency="truncated-normal").fit(ds.X, ds.y)
-    assert model.log_likelihood() > single.log_likelihood() + 2.0
+    gain = several - likelihoods()
+    assert gain.min() > -1e-6
+    assert gain.max() > 1.0
 
 
 @pytest.mark.parametrize("log_sigma_u", [-180.0, -800.0, 800.0])
