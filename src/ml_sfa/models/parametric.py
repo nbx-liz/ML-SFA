@@ -10,14 +10,24 @@ conditional expectation formula.
 
 from __future__ import annotations
 
+import warnings
 from typing import Self
 
 import numpy as np
+import pandas as pd
 from scipy.optimize import OptimizeResult, minimize
 from scipy.special import erfcx, log_ndtr
 from scipy.stats import skew
 
 from ml_sfa._types import FloatArray, FrontierType, InefficiencyType
+from ml_sfa.models._inference import (
+    InefficiencyTest,
+    coefficient_covariance,
+    coefficient_names,
+    coefficient_table,
+    likelihood_ratio_test,
+    normal_log_likelihood,
+)
 from ml_sfa.models.base import BaseSFAEstimator, SFASummary
 from ml_sfa.utils.distributions import (
     MAX_LOG_SIGMA,
@@ -297,6 +307,9 @@ class ParametricSFA(BaseSFAEstimator):
     ----------
     coef_ : FloatArray
         Estimated coefficients of the design matrix.
+    coef_names_ : list[str]
+        Names of the coefficients, such as ``"ln_x1"`` or ``"0.5*ln_x1^2"``. They
+        use the column names when ``X`` is a data frame.
     sigma_v_ : float
         Estimated noise standard deviation.
     sigma_u_ : float
@@ -529,6 +542,24 @@ class ParametricSFA(BaseSFAEstimator):
         self.is_fitted_ = True
         self._n_obs = n_obs
 
+        inputs = getattr(self, "feature_names_in_", None)
+        if inputs is None:
+            inputs = [f"x{j + 1}" for j in range(X_val.shape[1])]
+        self.coef_names_ = coefficient_names(inputs, self.frontier)
+        self._lr_statistic = 2.0 * (
+            self.log_likelihood_ - normal_log_likelihood(Z, y_val)
+        )
+        self._covariance = coefficient_covariance(
+            lambda params, design: self._neg_log_likelihood(params, design, y_val),
+            result.x,
+            Z,
+            y_val,
+            cost=self.cost,
+            lr_statistic=self._lr_statistic,
+            max_mu_ratio=MAX_MU_RATIO,
+        )
+        self._mu_estimated = self.inefficiency == "truncated-normal"
+
         # Precompute mean efficiency for summary
         te = self.efficiency(X_val, y_val)
         self._mean_efficiency = float(np.mean(te))
@@ -633,6 +664,71 @@ class ParametricSFA(BaseSFAEstimator):
         if self.cost:
             return epsilon - u_hat
         return epsilon + u_hat
+
+    def coef_table(self, alpha: float = 0.05) -> pd.DataFrame:
+        """Return the frontier coefficients with standard errors and tests.
+
+        The standard errors come from the observed information matrix at the
+        maximum of the likelihood, over all parameters. If the model found no
+        inefficiency, they are those of least squares. They are ``nan`` where
+        this theory does not apply, for example when the noise vanishes. A
+        warning names the reason in both cases.
+
+        Parameters
+        ----------
+        alpha : float
+            The confidence limits have the level ``1 - alpha``.
+
+        Returns
+        -------
+        pd.DataFrame
+            One row per coefficient, with the columns ``estimate``,
+            ``std_error``, ``z``, ``p_value``, ``ci_lower`` and ``ci_upper``.
+        """
+        self._check_fitted()
+        table = coefficient_table(
+            self.coef_names_, self.coef_, self._covariance.matrix, alpha
+        )
+        if self._covariance.warning is not None:
+            msg = f"Standard errors: {self._covariance.warning}."
+            warnings.warn(msg, UserWarning, stacklevel=2)
+        return table
+
+    def inefficiency_test(self) -> InefficiencyTest:
+        """Test whether the data show inefficiency at all.
+
+        Likelihood ratio test of ``sigma_u = 0``. This value is on the boundary
+        of the parameter space, so the p value uses a 50:50 mixture of
+        chi-squared distributions with 0 and 1 degrees of freedom
+        (Coelli, 1995).
+
+        Returns
+        -------
+        InefficiencyTest
+            Test statistic and p value. A small p value means that the data
+            show inefficiency. Both are ``nan``, with a warning, if the
+            optimiser did not reach the maximum of the likelihood, or if
+            ``sigma_v_`` is almost zero. The latter also happens in small
+            samples without inefficiency, so it is no evidence for it.
+
+        Raises
+        ------
+        NotImplementedError
+            For the truncated-normal distribution, where ``mu`` is not
+            identified without inefficiency.
+        """
+        self._check_fitted()
+        if self._mu_estimated:
+            msg = (
+                "The test is not available for inefficiency='truncated-normal', "
+                "because mu is not identified without inefficiency."
+            )
+            raise NotImplementedError(msg)
+        if not self._covariance.regular:
+            msg = f"Test for inefficiency: {self._covariance.warning}."
+            warnings.warn(msg, UserWarning, stacklevel=2)
+            return InefficiencyTest(float("nan"), float("nan"))
+        return likelihood_ratio_test(self._lr_statistic)
 
     def log_likelihood(self) -> float:
         """Return the maximised log-likelihood of the fitted model.

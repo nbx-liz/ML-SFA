@@ -1,5 +1,6 @@
 """SFA models with ML extensions."""
 
+from ml_sfa.models._inference import InefficiencyTest
 from ml_sfa.models.base import BaseSFAEstimator, SFASummary
 from ml_sfa.models.kernel_frontier import KernelSFA
 from ml_sfa.models.parametric import ParametricSFA
@@ -7,6 +8,7 @@ from ml_sfa.models.parametric import ParametricSFA
 __all__ = [
     "BARTFrontierSFA",
     "BaseSFAEstimator",
+    "InefficiencyTest",
     "KernelSFA",
     "NNFrontierSFA",
     "ParametricSFA",
