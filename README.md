@@ -86,6 +86,9 @@ for result in results:
   a known property of SFA.
 - `inefficiency="truncated-normal"` estimates one more parameter, `mu_`, which is
   imprecise in small samples.
+- `NNFrontierSFA` often estimates the noise as almost zero with about 100
+  observations or with little noise. It then counts every deviation from the
+  frontier as inefficiency. Check `sigma_v_` after the fit.
 - `KernelSFA` supports only half-normal inefficiency and a Gaussian kernel. It
   estimates the noise as almost zero for some observations, and fits one model
   per observation, so it is slow on large data.
@@ -100,6 +103,7 @@ for result in results:
 ## Documentation
 
 - [Tutorial notebook](https://github.com/nbx-liz/ML-SFA/blob/main/notebooks/model_showcase.ipynb): all four models
+- [Which model should I use?](https://github.com/nbx-liz/ML-SFA/blob/main/docs/benchmarks.md): comparison on simulated data
 - [Changelog](https://github.com/nbx-liz/ML-SFA/blob/main/CHANGELOG.md)
 - [Contributing](https://github.com/nbx-liz/ML-SFA/blob/main/CONTRIBUTING.md)
 - Background notes, partly in Japanese: [survey of ML approaches to SFA](https://github.com/nbx-liz/ML-SFA/blob/main/docs/research/ml_sfa_survey.md) and [design](https://github.com/nbx-liz/ML-SFA/blob/main/BLUEPRINT.md)

@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - LICENSE file, citation metadata, contribution guide, security policy and code
   of conduct
 - README with tested examples, a model overview and known limitations
+- `docs/benchmarks.md` compares the models on simulated data and says when to use
+  which. (#8)
 - `SFADataset.cost` records whether simulated data are cost data. (#27)
 - `ParametricSFA` has `coef_table()` with standard errors and confidence
   intervals, `coef_names_`, and `inefficiency_test()`, a likelihood ratio test of
