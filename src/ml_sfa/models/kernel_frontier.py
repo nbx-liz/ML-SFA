@@ -15,7 +15,7 @@ from scipy.optimize import minimize
 from scipy.special import log_ndtr
 
 from ml_sfa._types import FloatArray, InefficiencyType
-from ml_sfa.models.base import BaseSFAEstimator, SFASummary
+from ml_sfa.models.base import BaseSFAEstimator, SFASummary, same_inputs
 from ml_sfa.utils.distributions import HalfNormal
 
 __all__ = ["KernelSFA"]
@@ -269,7 +269,8 @@ class KernelSFA(BaseSFAEstimator):
         X : FloatArray
             Input matrix ``(n_samples, n_features)`` with positive values.
         y : FloatArray
-            Observed output ``(n_samples,)``.
+            Logarithm of the output, or of the cost with ``cost=True``,
+            ``(n_samples,)``.
 
         Returns
         -------
@@ -313,7 +314,7 @@ class KernelSFA(BaseSFAEstimator):
         self._n_obs = n
         self.bandwidth_ = h
 
-        te = self.efficiency(X_val, y_val)
+        te = np.exp(-self._inefficiency(X_val, y_val))
         self._mean_efficiency = float(np.mean(te))
         return self
 
@@ -322,11 +323,11 @@ class KernelSFA(BaseSFAEstimator):
 
         Raises ``NotImplementedError`` for out-of-sample data.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        if X_arr.shape != self._X_fit.shape or not np.allclose(
-            X_arr, self._X_fit, atol=0.0
-        ):
+        return self._predict(self._check_X(X))
+
+    def _predict(self, X: FloatArray) -> FloatArray:
+        """``predict`` for inputs that are already checked."""
+        if not same_inputs(X, self._X_fit):
             msg = (
                 "KernelSFA does not support out-of-sample prediction. "
                 "Pass the same X used during fit()."
@@ -341,11 +342,11 @@ class KernelSFA(BaseSFAEstimator):
 
     def get_inefficiency(self, X: FloatArray, y: FloatArray) -> FloatArray:
         """Estimate inefficiency via JLMS with per-observation sigmas."""
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
-        frontier = self.predict(X_arr)
-        epsilon = y_arr - frontier
+        return self._inefficiency(*self._check_X_y(X, y))
+
+    def _inefficiency(self, X: FloatArray, y: FloatArray) -> FloatArray:
+        """JLMS estimates of ``u`` for data that are already checked."""
+        epsilon = y - self._predict(X)
 
         dist = HalfNormal()
         n = len(epsilon)
@@ -361,12 +362,9 @@ class KernelSFA(BaseSFAEstimator):
 
     def get_noise(self, X: FloatArray, y: FloatArray) -> FloatArray:
         """Estimate noise component v."""
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
-        frontier = self.predict(X_arr)
-        epsilon = y_arr - frontier
-        u_hat = self.get_inefficiency(X_arr, y_arr)
+        X_arr, y_arr = self._check_X_y(X, y)
+        epsilon = y_arr - self._predict(X_arr)
+        u_hat = self._inefficiency(X_arr, y_arr)
         if self.cost:
             return epsilon - u_hat
         return epsilon + u_hat

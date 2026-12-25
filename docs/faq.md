@@ -248,8 +248,9 @@ assert np.isnan(summary.aic) and np.isnan(summary.bic)
 
 ## How many observations do I need?
 
-There is no fixed number, and `fit` does not check it. With as many parameters as
-rows, or more, a model still returns numbers that mean nothing:
+There is no fixed number. With as many parameters as rows, or more, a model
+still returns numbers that mean nothing. `ParametricSFA.fit` warns then; the
+other models do not:
 
 ```python
 model = ParametricSFA(frontier="translog").fit(X[:4], y[:4])
@@ -360,9 +361,26 @@ other = ParametricSFA(frontier="translog").fit(X * 1000.0, shifted)
 np.testing.assert_allclose(base, other.efficiency(X * 1000.0, shifted), atol=1e-6)
 ```
 
-## Why do I get different numbers for the same columns in another order?
+## Why does a method after fit raise for my columns?
 
-**Cause.** Methods after `fit` match columns by position, also for data frames.
+**Cause.** After `fit` on a data frame, later data frames must have the same
+column names in the same order. An array must have the same number of columns.
 
 **What to do.** Select columns by name in one fixed list, and use that list for
-`fit` and for every later call.
+`fit` and for every later call:
+
+```python
+import pandas as pd
+
+columns = ["labour", "capital", "energy"][: X.shape[1]]
+frame = pd.DataFrame(X, columns=columns)
+named = ParametricSFA().fit(frame, y)
+np.testing.assert_allclose(named.predict(frame[::-1][columns]), named.predict(frame)[::-1])
+```
+
+```python raises ValueError
+named.predict(frame[columns[::-1]])
+```
+
+An array has no names, so its columns are matched by position. scikit-learn warns
+then, if the names of the data frame are strings.

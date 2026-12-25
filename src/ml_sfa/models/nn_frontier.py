@@ -69,6 +69,12 @@ _PENALTY_UNRESTRICTED = 1.0
 _SCREENING_EPOCHS = 20
 # Below this sigma_v / sigma_u, the model has practically no noise.
 _MIN_NOISE_RATIO = 0.01
+_HIDDEN_DIMS = (64, 32)
+
+
+def _tensor(values: FloatArray) -> torch.Tensor:
+    """Copy an array; PyTorch cannot read reversed views such as ``X[::-1]``."""
+    return torch.tensor(np.ascontiguousarray(values), dtype=torch.float64)
 
 
 def _bounded(log_sigma: torch.Tensor) -> torch.Tensor:
@@ -194,8 +200,8 @@ class NNFrontierSFA(BaseSFAEstimator):
         or ``"exponential"``.
     cost : bool
         If ``True``, estimate a cost frontier.
-    hidden_dims : list[int]
-        Hidden layer widths for the frontier MLP.
+    hidden_dims : list[int] or None
+        Hidden layer widths for the frontier MLP. ``None`` means ``[64, 32]``.
     monotonic : bool
         If ``True``, enforce monotonicity via non-negative weight constraints.
     pretrain_epochs : int
@@ -251,7 +257,7 @@ class NNFrontierSFA(BaseSFAEstimator):
             inefficiency=inefficiency,
             cost=cost,
         )
-        self.hidden_dims = hidden_dims if hidden_dims is not None else [64, 32]
+        self.hidden_dims = hidden_dims
         self.monotonic = monotonic
         self.pretrain_epochs = pretrain_epochs
         self.finetune_epochs = finetune_epochs
@@ -310,7 +316,9 @@ class NNFrontierSFA(BaseSFAEstimator):
         """Build a new _FrontierNet with the configured architecture."""
         return _FrontierNet(
             in_dim=in_dim,
-            hidden_dims=self.hidden_dims,
+            hidden_dims=list(
+                _HIDDEN_DIMS if self.hidden_dims is None else self.hidden_dims
+            ),
             monotonic=self.monotonic,
             estimate_mu=self.inefficiency == "truncated-normal",
         ).double()
@@ -501,7 +509,8 @@ class NNFrontierSFA(BaseSFAEstimator):
         X : FloatArray
             Input matrix of shape ``(n_samples, n_features)``.
         y : FloatArray
-            Observed output of shape ``(n_samples,)``.
+            Logarithm of the output, or of the cost with ``cost=True``, of shape
+            ``(n_samples,)``.
 
         Returns
         -------
@@ -518,8 +527,8 @@ class NNFrontierSFA(BaseSFAEstimator):
         if penalty is not None and not 0.0 <= penalty < float("inf"):
             msg = f"finetune_penalty must be finite and at least 0, got {penalty}."
             raise ValueError(msg)
-        X_t = torch.tensor(X_val, dtype=torch.float64)
-        y_t = torch.tensor(y_val, dtype=torch.float64)
+        X_t = _tensor(X_val)
+        y_t = _tensor(y_val)
 
         if self.seed is not None:
             base_seed = self.seed
@@ -564,7 +573,7 @@ class NNFrontierSFA(BaseSFAEstimator):
         self._n_obs = X_val.shape[0]
 
         # Precompute mean efficiency
-        te = self.efficiency(X_val, y_val)
+        te = np.exp(-self._inefficiency(X_val, y_val))
         self._mean_efficiency = float(np.mean(te))
 
         if self.sigma_v_ < _MIN_NOISE_RATIO * self.sigma_u_:
@@ -589,13 +598,11 @@ class NNFrontierSFA(BaseSFAEstimator):
         FloatArray
             Predicted frontier values of shape ``(n_samples,)``.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        n_inputs = len(self._net.x_mean)
-        if X_arr.ndim != 2 or X_arr.shape[1] != n_inputs:
-            msg = f"X must have {n_inputs} inputs per row, got shape {X_arr.shape}."
-            raise ValueError(msg)
-        X_t = torch.tensor(X_arr, dtype=torch.float64)
+        return self._predict(self._check_X(X))
+
+    def _predict(self, X: FloatArray) -> FloatArray:
+        """``predict`` for inputs that are already checked."""
+        X_t = _tensor(X)
         with torch.no_grad():
             pred = self._net(X_t).numpy()
         return pred  # type: ignore[no-any-return]
@@ -633,12 +640,11 @@ class NNFrontierSFA(BaseSFAEstimator):
         FloatArray
             Non-negative inefficiency estimates of shape ``(n_samples,)``.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
+        return self._inefficiency(*self._check_X_y(X, y))
 
-        pred = self.predict(X_arr)
-        epsilon = y_arr - pred
+    def _inefficiency(self, X: FloatArray, y: FloatArray) -> FloatArray:
+        """JLMS estimates of ``u`` for data that are already checked."""
+        epsilon = y - self._predict(X)
 
         dist = self._get_distribution()
         if self.cost:
@@ -660,13 +666,9 @@ class NNFrontierSFA(BaseSFAEstimator):
         FloatArray
             Estimated noise values of shape ``(n_samples,)``.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
-
-        pred = self.predict(X_arr)
-        epsilon = y_arr - pred
-        u_hat = self.get_inefficiency(X_arr, y_arr)
+        X_arr, y_arr = self._check_X_y(X, y)
+        epsilon = y_arr - self._predict(X_arr)
+        u_hat = self._inefficiency(X_arr, y_arr)
 
         if self.cost:
             return epsilon - u_hat

@@ -118,12 +118,17 @@ def run_block(path: Path, block: Block, namespace: dict[str, object]) -> None:
     raise AssertionError(msg)
 
 
+def runs(block: Block) -> bool:
+    """Whether ``run_page`` runs a block."""
+    return block.kind == RUN or RAISES.fullmatch(block.kind) is not None
+
+
 def run_page(path: Path) -> int:
     """Run the blocks without extras in order, in one namespace."""
     namespace: dict[str, object] = {"__name__": "__main__"}
     count = 0
     for block in split(path.read_text(encoding="utf-8"))[0]:
-        if block.kind == RUN or RAISES.fullmatch(block.kind):
+        if runs(block):
             run_block(path, block, namespace)
             count += 1
     return count

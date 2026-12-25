@@ -7,6 +7,7 @@ import dataclasses
 import inspect
 import re
 import textwrap
+from functools import cached_property
 from types import FunctionType
 from typing import Any
 
@@ -16,7 +17,8 @@ MODULES = ("ml_sfa.models", "ml_sfa.data", "ml_sfa.evaluation")
 # ``name(parameters)`` from the start of a line to a parenthesis at the end of one.
 _ENTRY = re.compile(r"^([A-Za-z_][\w.]*)(\((?:.|\n)*?\))$", re.M)
 
-_MEMBERS = (FunctionType, property, classmethod, staticmethod)
+_PROPERTIES = (property, cached_property)
+_MEMBERS = (FunctionType, classmethod, staticmethod)
 
 Parameters = list[tuple[str, str, Any]]
 
@@ -121,12 +123,22 @@ def _ours(cls: type) -> list[type]:
 
 
 def public_methods(cls: type) -> set[str]:
-    """Return the methods and properties that the library's classes define."""
+    """Return the methods that the classes of this library define."""
     return {
         name
         for c in _ours(cls)
         for name, value in vars(c).items()
         if isinstance(value, _MEMBERS) and not name.startswith("_")
+    }
+
+
+def public_properties(cls: type) -> set[str]:
+    """Return the properties; the page lists them with the attributes."""
+    return {
+        name
+        for c in _ours(cls)
+        for name, value in vars(c).items()
+        if isinstance(value, _PROPERTIES) and not name.startswith("_")
     }
 
 
@@ -182,7 +194,7 @@ def problems(name: str, obj: Any, text: str) -> list[str]:
         owner, _, method = entry_name.partition(".")
         if owner != name or (method and method not in methods):
             found.append(f"{name}: documents {entry_name}, which does not exist")
-    attributes = fitted_attributes(obj)
+    attributes = fitted_attributes(obj) | public_properties(obj)
     listed = documented_attributes(section)
     for attribute in sorted(attributes ^ listed):
         where = "code" if attribute in attributes else "page"

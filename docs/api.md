@@ -27,11 +27,23 @@ These hold for all estimators.
 | cost | `y = frontier + v + u` |
 | `v`, `u` | noise (`get_noise`) and inefficiency `u >= 0` (`get_inefficiency`) |
 | efficiency | `efficiency` returns a value between 0 and 1; 1 is on the frontier |
-| columns | matched by **position**, also for data frames. Names are not compared |
+| columns | as in `fit`. After `fit` on a data frame, a later data frame must have the same column names in the same order |
 
 `fit` returns the estimator. Calling another method before `fit` raises
 `sklearn.exceptions.NotFittedError`. All warnings of this library are
 `UserWarning`.
+
+Methods after `fit` check their data and raise `ValueError` if `X` has another
+number of columns or other column names than in `fit`, if `X` or `y` has NaN or
+infinity, or if `y` does not have one value per row of `X`. As in `fit`, a `y`
+of one column is flattened with a warning. `X` without rows raises `ValueError`;
+sparse `X`, a single number as `y`, and column names of which only some are
+strings raise `TypeError`.
+
+Names can only be compared between two data frames, and not between a polars and a
+PyArrow one. If only one of `fit` and the
+later call gets a data frame, columns are matched by position, and scikit-learn
+warns if the names are strings.
 
 ## ml_sfa.models
 
@@ -65,7 +77,7 @@ ParametricSFA.inefficiency_test()
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `frontier` | str | `"cobb-douglas"` | `"cobb-douglas"` or `"translog"`. The value is not checked: any other string fits a translog |
+| `frontier` | str | `"cobb-douglas"` | `"cobb-douglas"` or `"translog"` |
 | `inefficiency` | str | `"half-normal"` | `"half-normal"`, `"truncated-normal"` or `"exponential"` |
 | `cost` | bool | `False` | cost frontier instead of production frontier |
 | `max_iter` | int | `1000` | largest number of iterations of the optimiser |
@@ -104,7 +116,7 @@ Errors:
 
 | Error | When |
 |---|---|
-| `ValueError` | `X` has a value of zero or below; in `fit`, `X` or `y` has NaN or infinity, or a wrong shape; unknown `inefficiency` (in `fit`); `alpha` outside (0, 1); another number of columns in `predict` than in `fit` |
+| `ValueError` | `X` has a value of zero or below; in `fit`, `X` or `y` has NaN or infinity, or a wrong shape; unknown `frontier` or `inefficiency` (in `fit`); `alpha` outside (0, 1); data that do not fit those of `fit` ([conventions](#conventions)) |
 | `NotImplementedError` | `inefficiency_test` with `"truncated-normal"` |
 
 Warnings of `coef_table` and `inefficiency_test`:
@@ -117,8 +129,8 @@ Warnings of `coef_table` and `inefficiency_test`:
 | `not at a clear maximum` | `nan` | `nan`, with the warning |
 | `mu / sigma_u is at its limit` | `nan` | not available |
 
-`fit` does not check that there are more observations than parameters. Only
-`fit` checks for missing values: in later calls, a row with NaN gives NaN.
+`fit` warns (`UserWarning`, `more observations`) if there are not more
+observations than parameters.
 
 ### KernelSFA
 
@@ -172,7 +184,7 @@ Errors:
 
 | Error | When |
 |---|---|
-| `ValueError` | unsupported `inefficiency`, `kernel` or `bandwidth` (in `fit`); `X` of zero or below; in `fit`, NaN or infinity, or a wrong shape |
+| `ValueError` | unsupported `inefficiency`, `kernel` or `bandwidth` (in `fit`); `X` of zero or below; in `fit`, NaN or infinity, or a wrong shape; data that do not fit those of `fit` ([conventions](#conventions)) |
 | `NotImplementedError` | `X` other than the training inputs |
 
 ### NNFrontierSFA
@@ -241,7 +253,7 @@ Errors and warnings:
 
 | Kind | When |
 |---|---|
-| `ValueError` | `n_inits < 1`; `finetune_penalty` negative or not finite; unknown `inefficiency`; in `fit`, NaN or infinity, or a wrong shape; in `predict`, another number of columns |
+| `ValueError` | `n_inits < 1`; `finetune_penalty` negative or not finite; unknown `inefficiency`; in `fit`, NaN or infinity, or a wrong shape; data that do not fit those of `fit` ([conventions](#conventions)) |
 | `RuntimeError` | no start gives a finite likelihood |
 | `UserWarning` (`almost no noise`) | `sigma_v_` is below 1% of `sigma_u_` |
 
@@ -303,15 +315,15 @@ Methods:
   observation, with the level `1 - alpha`, for the training data only.
 - `summary` reports `nan` for AIC and BIC. `n_params` is `n_trees + 2`.
 
-The training inputs are recognised with a small tolerance, which includes an
-absolute one of `1e-8`. Inputs of that size can be mistaken for the training
-inputs.
+The training inputs are recognised with a relative tolerance of `1e-5`, so
+that their units do not matter. The training output is recognised with a
+tolerance of `1e-5` of its standard deviation, plus rounding.
 
 Errors and warnings:
 
 | Kind | When |
 |---|---|
-| `ValueError` | unsupported `inefficiency`; `alpha` outside (0, 1); in `fit`, NaN or infinity, or a wrong shape |
+| `ValueError` | unsupported `inefficiency`; `alpha` outside (0, 1); in `fit`, NaN or infinity, or a wrong shape; data that do not fit those of `fit` ([conventions](#conventions)) |
 | `NotImplementedError` | other data than described above |
 | `UserWarning` (`have not converged`) | R-hat above 1.05 |
 | `UserWarning` (`single chain`) | `n_chains=1` |
