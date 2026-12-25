@@ -150,12 +150,15 @@ class BARTFrontierSFA(BaseSFAEstimator):
             warnings.warn(msg, UserWarning, stacklevel=3)
             return float("nan")
         rhat = pm.rhat(draws)
-        largest = max(float(rhat[name].max()) for name in rhat.data_vars)
+        # Keep nan: a value that cannot be checked must not look converged.
+        largest = float(
+            np.max([rhat[name].max(skipna=False) for name in rhat.data_vars])
+        )
         if not largest <= _MAX_RHAT:
             msg = (
                 f"The chains have not converged: the largest R-hat is {largest:.2f}, "
-                f"above {_MAX_RHAT}. Raise n_tune and n_draws, for example to twice "
-                "their values, before you rely on the estimates."
+                f"but it should be at most {_MAX_RHAT}. Raise n_tune and n_draws, for "
+                "example to twice their values, before you rely on the estimates."
             )
             warnings.warn(msg, UserWarning, stacklevel=3)
         return largest

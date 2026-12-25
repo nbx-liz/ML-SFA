@@ -28,6 +28,8 @@ from ml_sfa.utils.distributions import Exponential, HalfNormal  # noqa: E402
 
 _NLL = {"half-normal": _nll_half_normal, "exponential": _nll_exponential}
 _DISTRIBUTION = {"half-normal": HalfNormal(), "exponential": Exponential()}
+# Mean of the inefficiency for sigma_u = 1
+_DISTRIBUTION_MEAN = {"half-normal": np.sqrt(2.0 / np.pi), "exponential": 1.0}
 
 
 @pytest.mark.parametrize("inefficiency", ["half-normal", "exponential"])
@@ -119,6 +121,30 @@ def test_draws_are_finite_far_in_the_tail(inefficiency: str) -> None:
     assert 0.0 <= draws.min() < draws.max() < 0.01
 
 
+@pytest.mark.parametrize("inefficiency", ["half-normal", "exponential"])
+@pytest.mark.parametrize("cost", [False, True])
+def test_model_has_the_likelihood_of_the_shifted_frontier(
+    inefficiency: Any, cost: bool
+) -> None:
+    """The PyMC model itself uses the right sign, shift and distribution."""
+    ds = simulate_sfa(n_obs=30, n_inputs=2, cost=cost, seed=0)
+    model = BARTFrontierSFA(inefficiency, cost=cost)._build_model(ds.X, ds.y)
+    point = model.initial_point()
+    mean = ds.y + np.linspace(-0.5, 0.7, 30)
+    log_sigmas = np.log([0.2, 0.4])
+    point |= {
+        "mu": mean,
+        "sigma_v_log__": log_sigmas[0],
+        "sigma_u_log__": log_sigmas[1],
+    }
+    logp = model.compile_logp(vars=[model["y_obs"]], jacobian=False)
+    level = _DISTRIBUTION_MEAN[inefficiency] * 0.4
+    frontier = mean - level if cost else mean + level
+    params = np.array([1.0, *log_sigmas])
+    expected = -_NLL[inefficiency](params, frontier[:, None], ds.y, cost)
+    assert float(logp(point)) == pytest.approx(expected, rel=1e-7)
+
+
 def _fake_sampling(
     monkeypatch: pytest.MonkeyPatch, *, chains: int, shift: float
 ) -> list[dict[str, Any]]:
@@ -145,6 +171,14 @@ def _fake_sampling(
     return calls
 
 
+def _rhat_with_nan(draws: xr.Dataset, name: str) -> xr.Dataset:
+    """R-hat of 1 everywhere, except for one value of *name*."""
+    rhat = xr.ones_like(draws.isel(chain=0, draw=0, drop=True))
+    values = np.ones(rhat[name].shape)
+    values.flat[-1] = np.nan
+    return rhat.assign({name: (rhat[name].dims, values)})
+
+
 @pytest.mark.parametrize("cost", [False, True])
 def test_frontier_is_the_mean_shifted_by_the_mean_inefficiency(
     monkeypatch: pytest.MonkeyPatch, cost: bool
@@ -157,6 +191,37 @@ def test_frontier_is_the_mean_shifted_by_the_mean_inefficiency(
     mean = model._trace.posterior["mu"].mean(("chain", "draw")).values
     expected = mean - level if cost else mean + level
     np.testing.assert_allclose(model.predict(ds.X), expected)
+
+
+@pytest.mark.parametrize("inefficiency", ["half-normal", "exponential"])
+@pytest.mark.parametrize("cost", [False, True])
+def test_inefficiency_is_the_mean_over_the_posterior(
+    monkeypatch: pytest.MonkeyPatch, inefficiency: Any, cost: bool
+) -> None:
+    """The estimates average the exact conditional means of all draws."""
+    _fake_sampling(monkeypatch, chains=2, shift=0.0)
+    rng = np.random.default_rng(1)
+    X, y = np.exp(rng.normal(size=(30, 2))), np.linspace(-1.5, 1.5, 30)
+    model = BARTFrontierSFA(inefficiency, cost=cost, seed=0).fit(X, y)
+    draws = model._trace.posterior.stack(sample=("chain", "draw"))
+    sign = 1.0 if cost else -1.0
+    expected = np.mean(
+        [
+            _DISTRIBUTION[inefficiency].conditional_mean(
+                -sign * (y - mean + sign * _DISTRIBUTION_MEAN[inefficiency] * s_u),
+                s_v,
+                s_u,
+            )
+            for mean, s_v, s_u in zip(
+                draws["mu"].transpose("sample", ...).values,
+                draws["sigma_v"].values,
+                draws["sigma_u"].values,
+                strict=True,
+            )
+        ],
+        axis=0,
+    )
+    np.testing.assert_allclose(model.get_inefficiency(X, y), expected, atol=0.1)
 
 
 def test_converged_fit_does_not_warn(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -174,9 +239,23 @@ def test_different_chains_warn(monkeypatch: pytest.MonkeyPatch) -> None:
     """The warning names the parameters to raise."""
     _fake_sampling(monkeypatch, chains=4, shift=0.2)
     ds = simulate_sfa(n_obs=30, n_inputs=2, seed=0)
-    with pytest.warns(UserWarning, match="R-hat.*n_tune.*n_draws"):
+    with pytest.warns(UserWarning, match="R-hat.*n_tune.*n_draws") as record:
         model = BARTFrontierSFA(seed=0).fit(ds.X, ds.y)
     assert model.max_rhat_ > 1.2
+    assert record[0].filename == __file__  # the line that called ``fit``
+
+
+@pytest.mark.parametrize("name", ["sigma_v", "sigma_u", "frontier"])
+def test_undefined_rhat_warns(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """One value that cannot be checked is reported, also among good ones."""
+    _fake_sampling(monkeypatch, chains=4, shift=0.0)
+    ds = simulate_sfa(n_obs=30, n_inputs=2, seed=0)
+    monkeypatch.setattr(
+        bart_frontier.pm, "rhat", lambda draws: _rhat_with_nan(draws, name)
+    )
+    with pytest.warns(UserWarning, match="R-hat is nan"):
+        model = BARTFrontierSFA(seed=0).fit(ds.X, ds.y)
+    assert np.isnan(model.max_rhat_)
 
 
 def test_one_chain_cannot_be_checked(monkeypatch: pytest.MonkeyPatch) -> None:

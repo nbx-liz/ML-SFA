@@ -1,6 +1,6 @@
 """Compare the SFA models on simulated data with known efficiency.
 
-Run the experiment (about one hour with 5 processes), then write the tables::
+Run the experiment (two to three hours with 5 processes), then write the tables::
 
     uv run python benchmarks/model_comparison.py run --jobs 5
     uv run python benchmarks/model_comparison.py report
