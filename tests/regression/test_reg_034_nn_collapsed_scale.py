@@ -65,6 +65,28 @@ def test_restart_leaves_collapsed_solution(
     assert float(value) == pytest.approx(new, abs=1e-9)
 
 
+@pytest.mark.parametrize("cost", [False, True])
+@pytest.mark.parametrize("monotonic", [False, True])
+def test_restart_shifts_the_frontier(
+    monotonic: bool, cost: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even without fine-tuning, no other intercept fits the new scales better."""
+    model, net, X, y, nll = _collapsed("half-normal", monotonic, cost)
+
+    def value(shift: float = 0.0) -> float:
+        with torch.no_grad():
+            residuals = y - net(X) - shift
+            return float(
+                model._compute_nll(
+                    residuals, net.log_sigma_v, net.log_sigma_u, net.mu()
+                )
+            )
+
+    monkeypatch.setattr(model, "_finetune", lambda *_: value())
+    model._restart_scales(net, X, y, nll)
+    assert value() < min(value(0.02), value(-0.02))
+
+
 def test_worse_result_is_discarded(monkeypatch: pytest.MonkeyPatch) -> None:
     """Parameters stay unchanged when fine-tuning does not help."""
     model, net, X, y, nll = _collapsed("half-normal", True, False)

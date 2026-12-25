@@ -64,3 +64,6 @@ data/processed/
 AGENTS.md
 CLAUDE.md
 GEMINI.md
+
+# Published benchmark results
+!benchmarks/results/*.csv
