@@ -382,4 +382,5 @@ np.testing.assert_allclose(named.predict(frame[::-1][columns]), named.predict(fr
 named.predict(frame[columns[::-1]])
 ```
 
-An array has no names: scikit-learn warns, and columns are matched by position.
+An array has no names, so its columns are matched by position. scikit-learn warns
+then, if the names of the data frame are strings.

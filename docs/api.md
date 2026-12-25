@@ -36,9 +36,13 @@ These hold for all estimators.
 Methods after `fit` check their data and raise `ValueError` if `X` has another
 number of columns or other column names than in `fit`, if `X` or `y` has NaN or
 infinity, or if `y` does not have one value per row of `X`. As in `fit`, a `y`
-of one column is flattened with a warning. Names can only be compared between
-two data frames. If only one of `fit` and the later call gets a data frame,
-scikit-learn warns and columns are matched by position.
+of one column is flattened with a warning. `X` without rows raises `ValueError`;
+sparse `X`, a single number as `y`, and column names of which only some are
+strings raise `TypeError`.
+
+Names can only be compared between two data frames. If only one of `fit` and the
+later call gets a data frame, columns are matched by position, and scikit-learn
+warns if the names are strings.
 
 ## ml_sfa.models
 

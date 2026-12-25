@@ -16,6 +16,7 @@ from sklearn.exceptions import DataConversionWarning
 
 from ml_sfa.data import simulate_sfa
 from ml_sfa.models import BaseSFAEstimator, KernelSFA, ParametricSFA
+from ml_sfa.models.base import same_outputs
 
 _METHODS = ("predict", "efficiency", "get_inefficiency", "get_noise")
 _MODELS = ("parametric", "kernel", "nn")
@@ -71,6 +72,50 @@ def test_wrong_x_raises(
 ) -> None:
     with pytest.raises(ValueError, match=message):
         _call(fitted, method, X, _DATA.y)
+
+
+@pytest.mark.parametrize("method", _METHODS)
+@pytest.mark.parametrize("name", _MODELS)
+@pytest.mark.parametrize(
+    "columns", [[0, 1], [("in", "a"), ("in", "b")]], ids=["numbers", "tuples"]
+)
+def test_columns_without_string_names_are_compared(
+    name: str, method: str, columns: list[object]
+) -> None:
+    """scikit-learn compares only strings; 0, 1, ... are the default names."""
+    frame = pd.DataFrame(_DATA.X)
+    frame.columns = pd.Index(columns)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = _make(name).fit(frame, _DATA.y)
+    _call(model, method, frame, _DATA.y)
+    _call(model, method, _DATA.X, _DATA.y)  # an array has no names
+    with pytest.raises(ValueError, match="in the same order"):
+        _call(model, method, frame[columns[::-1]], _DATA.y)
+
+
+def test_a_later_fit_on_an_array_forgets_the_columns() -> None:
+    frame = pd.DataFrame(_DATA.X)
+    model = ParametricSFA().fit(frame, _DATA.y).fit(_DATA.X, _DATA.y)
+    model.predict(frame[[1, 0]])  # matched by position, as documented
+
+
+@pytest.mark.parametrize(
+    ("y", "same"),
+    [
+        pytest.param(np.round(_DATA.y, 6), True, id="rounded"),
+        pytest.param(_DATA.y + 1e-3, False, id="shifted"),
+    ],
+)
+def test_training_output_is_recognised_by_its_spread(y: np.ndarray, same: bool) -> None:
+    assert same_outputs(y, _DATA.y) is same
+
+
+def test_constant_training_output_allows_for_rounding() -> None:
+    """Without a spread, only the last digits may differ."""
+    y = np.full(5, 0.3)
+    assert same_outputs(np.full(5, 0.1 + 0.2), y)
+    assert not same_outputs(y + 1e-12, y)
 
 
 @pytest.mark.parametrize("method", _METHODS)

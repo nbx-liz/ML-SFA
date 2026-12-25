@@ -29,8 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   columns, columns of a data frame with other names or in another order, NaN or
   infinity, or `y` that is not one value per row. Before, they could return
   wrong numbers, such as an n by n table for a `y` of shape (n, 1), which is
-  now flattened as in `fit`. When only one of `fit` and the later call gets a
-  data frame, scikit-learn warns. (#52)
+  now flattened as in `fit`. `X` without rows and a single number as `y` are
+  also refused now. (#52)
 - `ParametricSFA.fit` raises `ValueError` for an unknown `frontier`, which fitted
   a translog before, and warns when there are not more observations than
   parameters. (#52)

@@ -28,6 +28,12 @@ __all__ = ["BaseSFAEstimator", "SFASummary"]
 _SAME_RTOL = 1e-5
 
 
+def _column_names(X: object) -> list[object] | None:
+    """Return the column names of a data frame, and None for other data."""
+    columns = getattr(X, "columns", None)
+    return None if columns is None else list(columns)
+
+
 def same_inputs(X: FloatArray, X_train: FloatArray) -> bool:
     """Whether *X* are the training inputs, whatever their units."""
     return X.shape == X_train.shape and bool(
@@ -274,6 +280,15 @@ class BaseSFAEstimator(BaseEstimator, abc.ABC):  # type: ignore[misc]
                 )
                 raise ValueError(msg)
         X_out: FloatArray = validate_data(self, X, reset=False, dtype="float64")
+        # scikit-learn compares names only if all are strings, so a frame with the
+        # default names 0, 1, ... needs a comparison of its own.
+        fitted, columns = getattr(self, "_columns", None), _column_names(X)
+        if fitted is not None and columns is not None and columns != fitted:
+            msg = (
+                "X must have the columns of fit, in the same order: "
+                f"expected {fitted}, got {columns}."
+            )
+            raise ValueError(msg)
         return X_out
 
     def _check_X_y(self, X: FloatArray, y: FloatArray) -> tuple[FloatArray, FloatArray]:
@@ -323,4 +338,5 @@ class BaseSFAEstimator(BaseEstimator, abc.ABC):  # type: ignore[misc]
             ensure_2d=True,
             multi_output=False,
         )
+        self._columns = _column_names(X)
         return X_out, y_out
