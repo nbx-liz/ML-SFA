@@ -23,6 +23,9 @@ __all__ = ["KernelSFA"]
 _LOG_2_OVER_PI = float(np.log(2.0 / np.pi))
 _MIN_SIGMA = 1e-8
 _MAX_EXP_ARG = 20.0
+# Scott's rule is meant for densities. A local likelihood with a slope per input
+# and two variances needs more observations; see issue #38 for the comparison.
+_AUTO_FACTOR = 3.0
 
 
 def _gaussian_kernel(u: FloatArray) -> FloatArray:
@@ -92,7 +95,9 @@ class KernelSFA(BaseSFAEstimator):
 
     For each observation, solves a kernel-weighted SFA maximum likelihood
     problem using nearby observations, producing observation-specific
-    frontier predictions and variance parameters.
+    frontier predictions and variance parameters. The model uses the logarithms
+    of the inputs, so it is a local Cobb-Douglas frontier, and the units of the
+    inputs do not matter.
 
     Parameters
     ----------
@@ -101,8 +106,9 @@ class KernelSFA(BaseSFAEstimator):
     cost : bool
         If ``True``, estimate a cost frontier.
     bandwidth : float or str
-        Kernel bandwidth. ``"scott"`` uses Scott's rule. A positive number is
-        used for every input, in the units of ``X``.
+        Kernel bandwidth for ``ln X``. ``"auto"`` is three times Scott's rule, and
+        ``"scott"`` is that rule itself, which is too narrow for most data. A
+        positive number is used for every input, in units of ``ln X``.
     kernel : str
         Kernel function (only ``"gaussian"`` supported).
     seed : int or None
@@ -122,7 +128,7 @@ class KernelSFA(BaseSFAEstimator):
         inefficiency: InefficiencyType = "half-normal",
         *,
         cost: bool = False,
-        bandwidth: float | str = "scott",
+        bandwidth: float | str = "auto",
         kernel: str = "gaussian",
         seed: int | None = None,
     ) -> None:
@@ -145,20 +151,20 @@ class KernelSFA(BaseSFAEstimator):
                 "Only 'gaussian' is supported."
             )
             raise ValueError(msg)
-        if not _is_text(self.bandwidth, "scott") and not _is_positive_finite(
-            self.bandwidth
-        ):
+        named = any(_is_text(self.bandwidth, name) for name in ("auto", "scott"))
+        if not named and not _is_positive_finite(self.bandwidth):
             msg = (
-                "bandwidth must be 'scott' or a positive finite number, "
+                "bandwidth must be 'auto', 'scott' or a positive finite number, "
                 f"got {self.bandwidth!r}."
             )
             raise ValueError(msg)
 
-    def _compute_bandwidth(self, X: FloatArray) -> FloatArray:
+    def _compute_bandwidth(self, ln_x: FloatArray) -> FloatArray:
         """Return bandwidth vector from the configured strategy."""
-        if isinstance(self.bandwidth, str) and self.bandwidth == "scott":
-            return _scott_bandwidth(X)
-        return np.full(X.shape[1], float(self.bandwidth))
+        if isinstance(self.bandwidth, str):
+            factor = _AUTO_FACTOR if self.bandwidth == "auto" else 1.0
+            return factor * _scott_bandwidth(ln_x)
+        return np.full(ln_x.shape[1], float(self.bandwidth))
 
     def _fit_local(
         self,
@@ -227,7 +233,7 @@ class KernelSFA(BaseSFAEstimator):
         Parameters
         ----------
         X : FloatArray
-            Input matrix ``(n_samples, n_features)``.
+            Input matrix ``(n_samples, n_features)`` with positive values.
         y : FloatArray
             Observed output ``(n_samples,)``.
 
@@ -239,7 +245,11 @@ class KernelSFA(BaseSFAEstimator):
         self._check_params()
         X_val, y_val = self._validate_data(X, y)
         n, p = X_val.shape
-        h = self._compute_bandwidth(X_val)
+        if np.any(X_val <= 0.0):
+            msg = "All values in X must be strictly positive (KernelSFA uses ln X)."
+            raise ValueError(msg)
+        ln_x = np.log(X_val)
+        h = self._compute_bandwidth(ln_x)
         rng = np.random.default_rng(self.seed)
 
         frontier_hat = np.empty(n)
@@ -248,7 +258,7 @@ class KernelSFA(BaseSFAEstimator):
         local_ll = np.empty(n)
 
         for i in range(n):
-            f_hat, sv, su, ll_i = self._fit_local(X_val, y_val, i, h, rng)
+            f_hat, sv, su, ll_i = self._fit_local(ln_x, y_val, i, h, rng)
             frontier_hat[i] = f_hat
             sigma_v_local[i] = sv
             sigma_u_local[i] = su
@@ -280,7 +290,9 @@ class KernelSFA(BaseSFAEstimator):
         """
         self._check_fitted()
         X_arr = np.asarray(X, dtype=np.float64)
-        if X_arr.shape != self._X_fit.shape or not np.allclose(X_arr, self._X_fit):
+        if X_arr.shape != self._X_fit.shape or not np.allclose(
+            X_arr, self._X_fit, atol=0.0
+        ):
             msg = (
                 "KernelSFA does not support out-of-sample prediction. "
                 "Pass the same X used during fit()."

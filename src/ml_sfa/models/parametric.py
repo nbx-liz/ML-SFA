@@ -298,10 +298,10 @@ class ParametricSFA(BaseSFAEstimator):
     least squares residuals and does not search for the highest maximum, which
     is often an artefact without any noise.
 
-    ``fit`` can still end in such a maximum. With
-    ``inefficiency="truncated-normal"`` and much noise, this happens even with
-    1000 or more observations, and the efficiencies are then far off. Compare
-    with a half-normal fit, and distrust a ``sigma_v_`` of almost zero.
+    With ``inefficiency="truncated-normal"`` and much noise, the efficiencies
+    can be far off even with 1000 or more observations. Compare with a
+    half-normal fit: a clearly smaller ``sigma_v_`` than there is a warning sign,
+    also when it is not close to zero.
 
     Parameters
     ----------

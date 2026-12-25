@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before, because the optimiser no longer stops early. (#44)
 - `NNFrontierSFA` standardises its inputs internally, so results differ from
   v0.1.0 for both values of `monotonic`. (#22)
+- `KernelSFA` uses the logarithms of the inputs and a wider default bandwidth
+  (`bandwidth="auto"`, three times Scott's rule). All results change. A number
+  as `bandwidth` is now in units of `ln X`, and inputs of zero or below raise
+  `ValueError`. `bandwidth="scott"` stays available. (#38)
 - `KernelSFA` raises `ValueError` for values of `inefficiency`, `kernel` and
   `bandwidth` that it does not support. It ignored `inefficiency` and `kernel`
   before. (#24)

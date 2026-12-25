@@ -46,10 +46,10 @@ print(model.coef_table())  # estimates, standard errors, p values, 95% intervals
 print(model.inefficiency_test())  # small p value: the data show inefficiency
 ```
 
-**Data format.** `X` holds the inputs in original units and must be positive for
-`ParametricSFA`, which takes the logarithm itself. `y` is the **logarithm** of
-output. With `cost=True`, `y` is the logarithm of cost, and `X` holds the output
-quantities and input prices.
+**Data format.** `X` holds the inputs in original units. It must be positive for
+`ParametricSFA` and `KernelSFA`, which take the logarithm themselves. `y` is the
+**logarithm** of output. With `cost=True`, `y` is the logarithm of cost, and `X`
+holds the output quantities and input prices.
 
 ## Models
 
@@ -91,8 +91,8 @@ for result in results:
   observations or with little noise. It then counts every deviation from the
   frontier as inefficiency, and `fit` warns.
 - `KernelSFA` supports only half-normal inefficiency and a Gaussian kernel. It
-  estimates the noise as almost zero for some observations, and fits one model
-  per observation, so it is slow on large data.
+  reports inefficiency even where there is almost none, and fits one model per
+  observation, so it is slow on large data.
 - `BARTFrontierSFA` supports half-normal and exponential inefficiency. Its
   `credible_interval` is only available for the training data.
 - `KernelSFA` and `BARTFrontierSFA` report `nan` for AIC and BIC, because these

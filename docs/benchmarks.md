@@ -7,7 +7,7 @@
 | `ParametricSFA`, translog | by default | a good fit when the frontier has strong bends |
 | `ParametricSFA`, Cobb-Douglas | you know that elasticities are (almost) constant, or the sample is small | a good fit when elasticities change clearly |
 | `NNFrontierSFA` | the shape of the frontier is unknown and may bend in ways that a translog cannot follow | a clear advantage on smooth frontiers, or a reliable split of noise and inefficiency with 100 observations or little noise |
-| `KernelSFA` | not recommended with its default bandwidth | competitive efficiency estimates |
+| `KernelSFA` | you want a check without a fixed functional form, and without PyTorch | an advantage where the frontier bends, or a warning that there is no inefficiency |
 | `BARTFrontierSFA` | you need credible intervals for the efficiency of each firm | more accurate point estimates than `NNFrontierSFA`, or a fit in less than a minute |
 
 ## What the results show
@@ -18,7 +18,8 @@ All numbers below come from the tables at the end of this page.
 - **Cobb-Douglas is slightly better when it is true,** with up to 3% less error than translog. It has 28% more error in the nonlinear and 48% more in the saturating scenario with little noise.
 - **`NNFrontierSFA` is close to translog where there is clear inefficiency, and better for the nonlinear frontier.** In the nonlinear scenarios it beats translog in 15 of 20 data sets with little noise and in 17 of 20 with n=1000, where the gain is only 3%. In all scenarios with sigma_u of at least 0.15, its ratio to translog is at most 1.04. The price is a fit time of 5 to 70 seconds and coefficients that cannot be interpreted.
 - **`NNFrontierSFA` can miss the noise in small samples or with little noise:** in 12 of 80 fits with n=100 and in 13 of 80 with sigma_v=0.05, its sigma_v is near 0. It then counts every deviation from the frontier as inefficiency, and `fit` warns. A larger `finetune_penalty` may help.
-- **`KernelSFA` has 11 to 75% more error than translog** in all scenarios with sigma_u of at least 0.15, and it reports inefficiency where there is almost none (sigma_u=0.01). With n=100, or with little noise, about a quarter of its local fits contain no noise at all. The default bandwidth may be too small.
+- **`KernelSFA` is about as accurate as translog, but not better where the frontier bends.** In scenarios with sigma_u of at least 0.15, its ratio to translog is 0.91 to 1.16. The worst is the saturating frontier with little noise; there `NNFrontierSFA` has a ratio of 0.96. Its lower error with more noise than inefficiency (0.91 to 0.98) does not help to rank firms: the rank correlation is only 0.05 to 0.12.
+- **`KernelSFA` reports inefficiency where there is almost none** (sigma_u=0.01): its median error is 0.048, that of translog 0.009. In a few data sets with n=100 or little noise, up to 61% of its local fits contain no noise.
 - **`BARTFrontierSFA` has about the same error as `NNFrontierSFA`** in the only scenario where it was tested, n=300 with sigma_v=0.15 and sigma_u=0.3. Its 95% credible intervals contain the true efficiency for a median of 94 to 95% of the firms. The default number of draws is too small: R-hat is above 1.05 in all 80 fits, while 1.01 is the usual limit. Larger `n_tune` and `n_draws` should help, but this was not tested; check R-hat before you rely on a single fit. [Issue 39](https://github.com/nbx-liz/ML-SFA/issues/39) tracks this.
 - **More noise than inefficiency makes ranking firms nearly impossible.** With sigma_v=0.30 and sigma_u=0.15, the rank correlation with the true efficiency is below 0.3 for every model.
 - **Almost no inefficiency is hard to recognise.** With sigma_u=0.01, translog reports sigma_u near 0 in 12 to 16 of 20 data sets, and `NNFrontierSFA` in 12 to 14. In the others both can report clear inefficiency that does not exist.
@@ -54,7 +55,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.100 (0.095-0.116) | 0.98 | 11 of 20 | 0.74 | 0.064 | 0 of 20 | 1 of 20 | 0 |
 | Translog | 0.102 (0.096-0.108) | 1.00 | - | 0.73 | 0.075 | 0 of 20 | 1 of 20 | 0 |
-| Kernel | 0.145 (0.133-0.151) | 1.37 | 1 of 20 | 0.43 | 0.141 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.105 (0.097-0.110) | 0.99 | 11 of 20 | 0.72 | 0.070 | 0 of 20 | 1 of 20 | 0 |
 | NN | 0.103 (0.096-0.113) | 1.02 | 7 of 20 | 0.72 | 0.077 | 0 of 20 | 2 of 20 | 0 |
 
 **n=300, sigma_v=0.05, sigma_u=0.3**
@@ -63,7 +64,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.038 (0.036-0.039) | 0.97 | 19 of 20 | 0.95 | 0.012 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.039 (0.036-0.041) | 1.00 | - | 0.95 | 0.021 | 0 of 20 | 1 of 20 | 0 |
-| Kernel | 0.066 (0.055-0.074) | 1.75 | 0 of 20 | 0.88 | 0.069 | 0 of 20 | 4 of 20 | 0 |
+| Kernel | 0.038 (0.037-0.042) | 1.00 | 10 of 20 | 0.95 | 0.019 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.041 (0.039-0.044) | 1.04 | 1 of 20 | 0.94 | 0.025 | 0 of 20 | 4 of 20 | 0 |
 
 **n=300, sigma_v=0.15, sigma_u=0.01**
@@ -72,7 +73,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.009 (0.008-0.070) | 1.01 | 5 of 20 | 0.04 | 0.019 | 13 of 20 | 0 of 20 | 0 |
 | Translog | 0.009 (0.009-0.058) | 1.00 | - | 0.03 | 0.026 | 13 of 20 | 0 of 20 | 0 |
-| Kernel | 0.089 (0.074-0.094) | 7.10 | 1 of 20 | 0.00 | 0.083 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.047 (0.021-0.069) | 1.74 | 3 of 20 | -0.00 | 0.050 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.010 (0.010-0.057) | 1.11 | 4 of 20 | 0.03 | 0.034 | 12 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.15, sigma_u=0.3**
@@ -81,7 +82,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.087 (0.084-0.090) | 0.98 | 15 of 20 | 0.73 | 0.030 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.088 (0.084-0.092) | 1.00 | - | 0.73 | 0.043 | 0 of 20 | 0 of 20 | 0 |
-| Kernel | 0.127 (0.121-0.140) | 1.49 | 0 of 20 | 0.46 | 0.121 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.091 (0.089-0.099) | 1.03 | 3 of 20 | 0.71 | 0.048 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.090 (0.084-0.092) | 1.01 | 6 of 20 | 0.72 | 0.047 | 0 of 20 | 0 of 20 | 0 |
 | BART | 0.090 (0.089-0.095) | 1.03 | 6 of 20 | 0.71 | 0.068 | 0 of 20 | 0 of 20 | 0 |
 
@@ -91,7 +92,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.124 (0.086-0.135) | 1.00 | 12 of 20 | 0.28 | 0.106 | 9 of 20 | 0 of 20 | 0 |
 | Translog | 0.124 (0.108-0.135) | 1.00 | - | 0.27 | 0.116 | 10 of 20 | 0 of 20 | 0 |
-| Kernel | 0.149 (0.136-0.159) | 1.17 | 4 of 20 | 0.05 | 0.161 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.118 (0.107-0.128) | 0.91 | 12 of 20 | 0.06 | 0.106 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.132 (0.121-0.139) | 1.02 | 5 of 20 | 0.24 | 0.123 | 12 of 20 | 0 of 20 | 0 |
 
 **n=1000, sigma_v=0.15, sigma_u=0.3**
@@ -100,7 +101,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.086 (0.085-0.088) | 1.00 | 17 of 20 | 0.73 | 0.015 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.086 (0.085-0.088) | 1.00 | - | 0.73 | 0.021 | 0 of 20 | 0 of 20 | 0 |
-| Kernel | 0.103 (0.098-0.112) | 1.19 | 0 of 20 | 0.63 | 0.072 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.087 (0.085-0.089) | 1.01 | 5 of 20 | 0.72 | 0.024 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.086 (0.085-0.089) | 1.00 | 6 of 20 | 0.73 | 0.026 | 0 of 20 | 0 of 20 | 0 |
 
 ### Frontier: translog
@@ -111,7 +112,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.099 (0.090-0.113) | 0.98 | 14 of 20 | 0.73 | 0.059 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.107 (0.094-0.123) | 1.00 | - | 0.73 | 0.075 | 1 of 20 | 1 of 20 | 0 |
-| Kernel | 0.145 (0.133-0.166) | 1.38 | 2 of 20 | 0.41 | 0.149 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.106 (0.095-0.119) | 0.99 | 11 of 20 | 0.69 | 0.069 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.099 (0.092-0.126) | 1.00 | 11 of 20 | 0.73 | 0.077 | 2 of 20 | 3 of 20 | 0 |
 
 **n=300, sigma_v=0.05, sigma_u=0.3**
@@ -120,7 +121,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.038 (0.037-0.040) | 0.99 | 15 of 20 | 0.95 | 0.016 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.040 (0.038-0.041) | 1.00 | - | 0.95 | 0.020 | 0 of 20 | 0 of 20 | 0 |
-| Kernel | 0.060 (0.055-0.074) | 1.54 | 0 of 20 | 0.89 | 0.055 | 0 of 20 | 5 of 20 | 0 |
+| Kernel | 0.039 (0.037-0.041) | 1.00 | 11 of 20 | 0.95 | 0.016 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.042 (0.039-0.045) | 1.04 | 5 of 20 | 0.94 | 0.028 | 0 of 20 | 5 of 20 | 0 |
 
 **n=300, sigma_v=0.15, sigma_u=0.01**
@@ -129,7 +130,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.009 (0.008-0.060) | 1.01 | 9 of 20 | 0.04 | 0.020 | 14 of 20 | 0 of 20 | 0 |
 | Translog | 0.009 (0.008-0.071) | 1.00 | - | 0.04 | 0.024 | 14 of 20 | 0 of 20 | 0 |
-| Kernel | 0.079 (0.072-0.091) | 7.90 | 2 of 20 | 0.02 | 0.081 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.042 (0.024-0.073) | 1.91 | 5 of 20 | 0.00 | 0.050 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.010 (0.010-0.063) | 1.13 | 3 of 20 | 0.05 | 0.030 | 14 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.15, sigma_u=0.3**
@@ -138,7 +139,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.087 (0.083-0.092) | 1.00 | 13 of 20 | 0.73 | 0.032 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.088 (0.084-0.092) | 1.00 | - | 0.73 | 0.044 | 0 of 20 | 0 of 20 | 0 |
-| Kernel | 0.124 (0.118-0.142) | 1.46 | 0 of 20 | 0.50 | 0.110 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.091 (0.086-0.101) | 1.03 | 2 of 20 | 0.72 | 0.039 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.087 (0.084-0.092) | 1.00 | 7 of 20 | 0.73 | 0.042 | 0 of 20 | 0 of 20 | 0 |
 | BART | 0.091 (0.086-0.097) | 1.04 | 4 of 20 | 0.71 | 0.062 | 0 of 20 | 0 of 20 | 0 |
 
@@ -148,7 +149,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.125 (0.102-0.137) | 1.00 | 6 of 20 | 0.28 | 0.111 | 9 of 20 | 0 of 20 | 0 |
 | Translog | 0.123 (0.094-0.134) | 1.00 | - | 0.28 | 0.112 | 9 of 20 | 0 of 20 | 0 |
-| Kernel | 0.140 (0.131-0.145) | 1.11 | 7 of 20 | 0.07 | 0.151 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.113 (0.105-0.120) | 0.98 | 11 of 20 | 0.12 | 0.096 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.132 (0.114-0.138) | 1.02 | 6 of 20 | 0.24 | 0.129 | 12 of 20 | 0 of 20 | 0 |
 
 **n=1000, sigma_v=0.15, sigma_u=0.3**
@@ -157,7 +158,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.086 (0.085-0.088) | 1.00 | 13 of 20 | 0.73 | 0.021 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.086 (0.085-0.088) | 1.00 | - | 0.73 | 0.022 | 0 of 20 | 0 of 20 | 0 |
-| Kernel | 0.107 (0.100-0.114) | 1.26 | 0 of 20 | 0.60 | 0.077 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.088 (0.086-0.090) | 1.01 | 5 of 20 | 0.72 | 0.026 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.086 (0.085-0.088) | 1.00 | 8 of 20 | 0.73 | 0.024 | 0 of 20 | 0 of 20 | 0 |
 
 ### Frontier: saturating
@@ -168,7 +169,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.102 (0.099-0.111) | 1.01 | 9 of 20 | 0.71 | 0.093 | 2 of 20 | 0 of 20 | 0 |
 | Translog | 0.102 (0.096-0.110) | 1.00 | - | 0.73 | 0.076 | 1 of 20 | 1 of 20 | 0 |
-| Kernel | 0.142 (0.133-0.150) | 1.42 | 2 of 20 | 0.44 | 0.144 | 0 of 20 | 4 of 20 | 0 |
+| Kernel | 0.100 (0.095-0.107) | 0.96 | 13 of 20 | 0.70 | 0.078 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.103 (0.097-0.113) | 1.02 | 6 of 20 | 0.73 | 0.074 | 1 of 20 | 2 of 20 | 0 |
 
 **n=300, sigma_v=0.05, sigma_u=0.3**
@@ -177,7 +178,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.060 (0.058-0.063) | 1.48 | 0 of 20 | 0.87 | 0.074 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.041 (0.039-0.043) | 1.00 | - | 0.94 | 0.031 | 0 of 20 | 1 of 20 | 0 |
-| Kernel | 0.069 (0.057-0.076) | 1.67 | 0 of 20 | 0.88 | 0.073 | 0 of 20 | 4 of 20 | 0 |
+| Kernel | 0.046 (0.044-0.049) | 1.16 | 3 of 20 | 0.93 | 0.042 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.040 (0.038-0.042) | 0.96 | 14 of 20 | 0.94 | 0.022 | 0 of 20 | 2 of 20 | 0 |
 
 **n=300, sigma_v=0.15, sigma_u=0.01**
@@ -186,7 +187,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.015 (0.009-0.083) | 0.98 | 12 of 20 | 0.02 | 0.076 | 10 of 20 | 0 of 20 | 0 |
 | Translog | 0.010 (0.009-0.045) | 1.00 | - | 0.02 | 0.031 | 12 of 20 | 0 of 20 | 0 |
-| Kernel | 0.094 (0.079-0.099) | 7.27 | 1 of 20 | -0.00 | 0.085 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.067 (0.044-0.087) | 2.40 | 2 of 20 | 0.01 | 0.068 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.010 (0.010-0.056) | 1.10 | 4 of 20 | 0.03 | 0.030 | 13 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.15, sigma_u=0.3**
@@ -195,7 +196,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.092 (0.089-0.097) | 1.05 | 3 of 20 | 0.70 | 0.077 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.086 (0.085-0.092) | 1.00 | - | 0.72 | 0.046 | 0 of 20 | 0 of 20 | 0 |
-| Kernel | 0.127 (0.120-0.140) | 1.46 | 0 of 20 | 0.46 | 0.124 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.092 (0.090-0.097) | 1.05 | 3 of 20 | 0.71 | 0.065 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.091 (0.084-0.092) | 1.00 | 7 of 20 | 0.72 | 0.042 | 0 of 20 | 0 of 20 | 0 |
 | BART | 0.090 (0.087-0.095) | 1.04 | 5 of 20 | 0.70 | 0.069 | 0 of 20 | 0 of 20 | 0 |
 
@@ -205,7 +206,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.125 (0.104-0.134) | 1.00 | 10 of 20 | 0.26 | 0.131 | 10 of 20 | 0 of 20 | 0 |
 | Translog | 0.123 (0.088-0.134) | 1.00 | - | 0.27 | 0.118 | 10 of 20 | 0 of 20 | 0 |
-| Kernel | 0.148 (0.137-0.157) | 1.18 | 4 of 20 | 0.05 | 0.163 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.116 (0.106-0.125) | 0.92 | 11 of 20 | 0.05 | 0.123 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.127 (0.111-0.137) | 1.02 | 4 of 20 | 0.24 | 0.118 | 11 of 20 | 0 of 20 | 0 |
 
 **n=1000, sigma_v=0.15, sigma_u=0.3**
@@ -214,7 +215,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.092 (0.090-0.093) | 1.05 | 0 of 20 | 0.69 | 0.074 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.086 (0.085-0.088) | 1.00 | - | 0.72 | 0.028 | 0 of 20 | 0 of 20 | 0 |
-| Kernel | 0.103 (0.098-0.113) | 1.19 | 0 of 20 | 0.64 | 0.074 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.087 (0.086-0.090) | 1.01 | 4 of 20 | 0.71 | 0.042 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.086 (0.085-0.088) | 1.00 | 11 of 20 | 0.73 | 0.023 | 0 of 20 | 0 of 20 | 0 |
 
 ### Frontier: nonlinear
@@ -225,7 +226,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.109 (0.102-0.121) | 1.00 | 10 of 20 | 0.66 | 0.137 | 2 of 20 | 0 of 20 | 0 |
 | Translog | 0.111 (0.103-0.129) | 1.00 | - | 0.69 | 0.112 | 2 of 20 | 2 of 20 | 0 |
-| Kernel | 0.143 (0.128-0.161) | 1.21 | 4 of 20 | 0.42 | 0.141 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.105 (0.097-0.114) | 0.98 | 12 of 20 | 0.66 | 0.102 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.115 (0.100-0.130) | 1.01 | 8 of 20 | 0.69 | 0.119 | 2 of 20 | 5 of 20 | 0 |
 
 **n=300, sigma_v=0.05, sigma_u=0.3**
@@ -234,7 +235,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.080 (0.077-0.084) | 1.28 | 0 of 20 | 0.77 | 0.124 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.061 (0.060-0.064) | 1.00 | - | 0.86 | 0.077 | 0 of 20 | 0 of 20 | 0 |
-| Kernel | 0.072 (0.055-0.082) | 1.19 | 8 of 20 | 0.85 | 0.077 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.062 (0.059-0.066) | 1.00 | 10 of 20 | 0.87 | 0.071 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.056 (0.052-0.064) | 0.88 | 15 of 20 | 0.89 | 0.059 | 0 of 20 | 2 of 20 | 0 |
 
 **n=300, sigma_v=0.15, sigma_u=0.01**
@@ -243,7 +244,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.009 (0.008-0.009) | 0.98 | 16 of 20 | 0.02 | 0.122 | 20 of 20 | 0 of 20 | 0 |
 | Translog | 0.009 (0.009-0.010) | 1.00 | - | 0.04 | 0.076 | 16 of 20 | 0 of 20 | 0 |
-| Kernel | 0.097 (0.083-0.106) | 9.74 | 0 of 20 | 0.01 | 0.102 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.039 (0.020-0.060) | 3.06 | 5 of 20 | 0.01 | 0.078 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.010 (0.010-0.062) | 1.11 | 2 of 20 | 0.03 | 0.061 | 12 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.15, sigma_u=0.3**
@@ -252,7 +253,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.100 (0.096-0.111) | 1.05 | 2 of 20 | 0.65 | 0.129 | 1 of 20 | 0 of 20 | 0 |
 | Translog | 0.094 (0.091-0.098) | 1.00 | - | 0.69 | 0.084 | 0 of 20 | 0 of 20 | 0 |
-| Kernel | 0.128 (0.120-0.141) | 1.35 | 1 of 20 | 0.44 | 0.126 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.097 (0.094-0.108) | 1.03 | 5 of 20 | 0.66 | 0.087 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.094 (0.091-0.098) | 0.99 | 13 of 20 | 0.70 | 0.079 | 0 of 20 | 0 of 20 | 0 |
 | BART | 0.094 (0.090-0.096) | 1.00 | 11 of 20 | 0.69 | 0.084 | 0 of 20 | 0 of 20 | 0 |
 
@@ -262,7 +263,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.127 (0.123-0.134) | 1.00 | 14 of 20 | 0.26 | 0.173 | 15 of 20 | 0 of 20 | 0 |
 | Translog | 0.127 (0.124-0.135) | 1.00 | - | 0.26 | 0.143 | 12 of 20 | 0 of 20 | 0 |
-| Kernel | 0.150 (0.137-0.160) | 1.13 | 4 of 20 | 0.06 | 0.163 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.117 (0.110-0.130) | 0.91 | 16 of 20 | 0.05 | 0.122 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.127 (0.115-0.139) | 1.02 | 4 of 20 | 0.25 | 0.138 | 12 of 20 | 0 of 20 | 0 |
 
 **n=1000, sigma_v=0.15, sigma_u=0.3**
@@ -271,7 +272,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Cobb-Douglas | 0.098 (0.096-0.100) | 1.08 | 0 of 20 | 0.65 | 0.123 | 0 of 20 | 0 of 20 | 0 |
 | Translog | 0.091 (0.090-0.093) | 1.00 | - | 0.70 | 0.075 | 0 of 20 | 0 of 20 | 0 |
-| Kernel | 0.103 (0.100-0.112) | 1.13 | 0 of 20 | 0.63 | 0.072 | 0 of 20 | 0 of 20 | 0 |
+| Kernel | 0.090 (0.089-0.092) | 0.99 | 14 of 20 | 0.70 | 0.060 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.089 (0.087-0.090) | 0.97 | 17 of 20 | 0.72 | 0.053 | 0 of 20 | 0 of 20 | 0 |
 
 ### Fit time
@@ -282,7 +283,7 @@ Seconds of the fastest fit on one processor core. Other programs were running, s
 | --- | --- | --- | --- |
 | Cobb-Douglas | 0.004 | 0.004 | 0.007 |
 | Translog | 0.006 | 0.007 | 0.01 |
-| Kernel | 0.4 | 1 | 6 |
+| Kernel | 0.3 | 0.7 | 4 |
 | NN | 5 | 6 | 14 |
 | BART | - | 105 | - |
 
@@ -292,12 +293,12 @@ Share of the local fits with sigma_v below 0.001.
 
 | Scenario | Median | Largest |
 | --- | --- | --- |
-| n=100, sigma_v=0.15, sigma_u=0.3 | 24% | 57% |
-| n=300, sigma_v=0.05, sigma_u=0.3 | 28% | 73% |
-| n=300, sigma_v=0.15, sigma_u=0.01 | 1% | 12% |
-| n=300, sigma_v=0.15, sigma_u=0.3 | 5% | 17% |
-| n=300, sigma_v=0.3, sigma_u=0.15 | 1% | 9% |
-| n=1000, sigma_v=0.15, sigma_u=0.3 | 0% | 3% |
+| n=100, sigma_v=0.15, sigma_u=0.3 | 0% | 61% |
+| n=300, sigma_v=0.05, sigma_u=0.3 | 0% | 26% |
+| n=300, sigma_v=0.15, sigma_u=0.01 | 0% | 0% |
+| n=300, sigma_v=0.15, sigma_u=0.3 | 0% | 0% |
+| n=300, sigma_v=0.3, sigma_u=0.15 | 0% | 0% |
+| n=1000, sigma_v=0.15, sigma_u=0.3 | 0% | 0% |
 
 ### BART: intervals and convergence
 

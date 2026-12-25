@@ -70,7 +70,7 @@ class TestKernelSFAConstructor:
         params = model.get_params()
         assert params["inefficiency"] == "half-normal"
         assert params["cost"] is False
-        assert params["bandwidth"] == "scott"
+        assert params["bandwidth"] == "auto"
         assert params["kernel"] == "gaussian"
         assert params["seed"] is None
 

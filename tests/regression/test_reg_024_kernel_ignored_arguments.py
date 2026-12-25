@@ -56,7 +56,7 @@ def test_failed_local_fit_uses_fallback() -> None:
     """L-BFGS-B stops at a worse point than its start for this observation."""
     ds = simulate_sfa(n_obs=300, n_inputs=2, sigma_v=0.1, sigma_u=0.3, seed=0)
     index = 179
-    model = KernelSFA(seed=0)
+    model = KernelSFA(bandwidth="scott", seed=0)
     rng = np.random.default_rng(0)
     rng.normal(size=(index, 5))  # draws used by the observations before it
     h = model._compute_bandwidth(ds.X)
