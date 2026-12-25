@@ -94,7 +94,8 @@ for result in results:
   often reports inefficiency where there is almost none, and fits one model per
   observation, so it is slow on large data.
 - `BARTFrontierSFA` supports half-normal and exponential inefficiency. Its
-  `credible_interval` is only available for the training data.
+  `credible_interval` is only available for the training data. A fit takes some
+  minutes, and warns when the chains have not converged (see `max_rhat_`).
 - `KernelSFA` and `BARTFrontierSFA` report `nan` for AIC and BIC, because these
   are not defined for them.
 - Only `ParametricSFA` has standard errors. They are `nan`, with a warning, where

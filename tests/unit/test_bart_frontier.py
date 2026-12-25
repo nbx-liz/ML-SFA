@@ -79,7 +79,7 @@ class TestBARTFrontierSFAConstructor:
         assert params["inefficiency"] == "half-normal"
         assert params["cost"] is False
         assert params["n_trees"] == 50
-        assert params["n_draws"] == 2000
+        assert params["n_draws"] == 1000
         assert params["n_tune"] == 1000
         assert params["n_chains"] == 4
 

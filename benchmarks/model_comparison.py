@@ -165,12 +165,9 @@ def _measure(task: Task) -> dict[str, Any]:
     if task.model == "Kernel":
         row["local_noise_zero"] = float(np.mean(model._sigma_v_local < NO_NOISE))
     if task.model == "BART":
-        import arviz as az
-
         lower, upper = model.credible_interval(X, y)
         row["coverage"] = float(np.mean((lower <= te) & (te <= upper)))
-        rhat = az.rhat(model._trace, var_names=["sigma_v", "sigma_u", "mu"])
-        row["max_rhat"] = max(float(rhat[name].max()) for name in rhat.data_vars)
+        row["max_rhat"] = model.max_rhat_
     return row
 
 
