@@ -18,9 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ParametricSFA` has `coef_table()` with standard errors and confidence
   intervals, `coef_names_`, and `inefficiency_test()`, a likelihood ratio test of
   "no inefficiency". (#41)
+- `BARTFrontierSFA` has `max_rhat_`, the largest R-hat of a fit. `fit` warns when
+  it is above 1.05, or when a single chain does not allow the check. (#39)
 
 ### Changed
 
+- `BARTFrontierSFA` integrates the inefficiency out of the likelihood, and its
+  trees model the mean of `y`. The chains now mostly agree; before, they did not
+  converge with the default settings. All results change, and a fit takes about
+  twice as long. In the benchmark, the median error of the efficiencies is 1 to
+  5% higher than that of the old fits without convergence. The default of
+  `n_draws` is 1000 instead of 2000. (#39)
 - `NNFrontierSFA` has the new parameter `finetune_penalty`, which limits the
   weights of the network, and trains until convergence (`finetune_epochs=100`).
   It finds no noise less often, and `fit` warns when that happens. Results

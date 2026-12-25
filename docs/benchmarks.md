@@ -8,7 +8,7 @@
 | `ParametricSFA`, Cobb-Douglas | you know that elasticities are (almost) constant, or the sample is small | a good fit when elasticities change clearly |
 | `NNFrontierSFA` | the shape of the frontier is unknown and may bend in ways that a translog cannot follow | a clear advantage on smooth frontiers, or a reliable split of noise and inefficiency with 100 observations or little noise |
 | `KernelSFA` | the frontier may bend and the noise is small, or you want a check without a fixed functional form | a reliable answer to whether there is inefficiency at all, or a short fit time with thousands of observations |
-| `BARTFrontierSFA` | you need credible intervals for the efficiency of each firm | more accurate point estimates than `NNFrontierSFA`, or a fit in less than a minute |
+| `BARTFrontierSFA` | you need credible intervals for the efficiency of each firm | more accurate point estimates than `NNFrontierSFA`, or a fit in less than a few minutes |
 
 ## What the results show
 
@@ -22,7 +22,9 @@ The numbers below come from the tables at the end of this page, except where a s
 - **`KernelSFA` often reports inefficiency where there is almost none** (sigma_u=0.01): its median error is 0.050, that of translog 0.009. With the nonlinear frontier it is 6 times that of translog.
 - **Stronger bends than in this benchmark can favour `KernelSFA`, with one or two inputs, 300 observations and little noise.** In a separate test (10 data sets each) with a strong sine wave or a wide range of inputs, its median error was 7 to 44% below that of translog with sigma_v=0.05. With sigma_v=0.15 it was between 11% lower and 21% higher. With two inputs and 100 observations, or four inputs and 300, translog was better for the sine wave even with little noise.
 - **A single firm that is far larger than all others can spoil the bandwidth of `KernelSFA`** when the frontier bends strongly. Look at `bandwidth_`, and compare with `bandwidth="scott"`.
-- **`BARTFrontierSFA` has about the same error as `NNFrontierSFA`** in the only scenario where it was tested, n=300 with sigma_v=0.15 and sigma_u=0.3. Its 95% credible intervals contain the true efficiency for a median of 94 to 95% of the firms. The default number of draws is too small: R-hat is above 1.05 in all 80 fits, while 1.01 is the usual limit. Larger `n_tune` and `n_draws` should help, but this was not tested; check R-hat before you rely on a single fit. [Issue 39](https://github.com/nbx-liz/ML-SFA/issues/39) tracks this.
+- **`BARTFrontierSFA` has 3 to 5% more error than `NNFrontierSFA`** in the only scenario where it was tested, n=300 with sigma_v=0.15 and sigma_u=0.3. Its 95% credible intervals contain the true efficiency for a median of 94% of the firms.
+- **The intervals of `BARTFrontierSFA` can be too narrow in a single data set.** They contain the true efficiency for less than 90% of the firms in 8 of 80 fits, and for 66% in the worst one. In 6 of these 8 fits the noise is estimated far too low. R-hat does not show this: it is at most 1.05 in 4 of the 8.
+- **`BARTFrontierSFA` mostly converges with the default settings.** R-hat is at most 1.05 in 59 of 80 fits and at most 1.1 in 75; 1.01 is the usual limit. `fit` warns above 1.05, most often for the nonlinear frontier. Then raise `n_tune` and `n_draws`.
 - **More noise than inefficiency makes ranking firms nearly impossible.** With sigma_v=0.30 and sigma_u=0.15, the rank correlation with the true efficiency is below 0.3 for every model.
 - **Almost no inefficiency is hard to recognise.** With sigma_u=0.01, translog reports sigma_u near 0 in 12 to 16 of 20 data sets, and `NNFrontierSFA` in 12 to 14. In the others both can report clear inefficiency that does not exist.
 
@@ -86,7 +88,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | Translog | 0.088 (0.084-0.092) | 1.00 | - | 0.73 | 0.043 | 0 of 20 | 0 of 20 | 0 |
 | Kernel | 0.088 (0.086-0.092) | 1.00 | 9 of 20 | 0.73 | 0.037 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.090 (0.084-0.092) | 1.01 | 6 of 20 | 0.72 | 0.047 | 0 of 20 | 0 of 20 | 0 |
-| BART | 0.090 (0.089-0.095) | 1.03 | 6 of 20 | 0.71 | 0.068 | 0 of 20 | 0 of 20 | 0 |
+| BART | 0.094 (0.089-0.097) | 1.05 | 4 of 20 | 0.72 | 0.069 | 0 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.3, sigma_u=0.15**
 
@@ -143,7 +145,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | Translog | 0.088 (0.084-0.092) | 1.00 | - | 0.73 | 0.044 | 0 of 20 | 0 of 20 | 0 |
 | Kernel | 0.088 (0.084-0.094) | 1.00 | 9 of 20 | 0.73 | 0.031 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.087 (0.084-0.092) | 1.00 | 7 of 20 | 0.73 | 0.042 | 0 of 20 | 0 of 20 | 0 |
-| BART | 0.091 (0.086-0.097) | 1.04 | 4 of 20 | 0.71 | 0.062 | 0 of 20 | 0 of 20 | 0 |
+| BART | 0.092 (0.087-0.098) | 1.04 | 3 of 20 | 0.71 | 0.063 | 0 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.3, sigma_u=0.15**
 
@@ -200,7 +202,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | Translog | 0.086 (0.085-0.092) | 1.00 | - | 0.72 | 0.046 | 0 of 20 | 0 of 20 | 0 |
 | Kernel | 0.091 (0.087-0.095) | 1.04 | 4 of 20 | 0.71 | 0.062 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.091 (0.084-0.092) | 1.00 | 7 of 20 | 0.72 | 0.042 | 0 of 20 | 0 of 20 | 0 |
-| BART | 0.090 (0.087-0.095) | 1.04 | 5 of 20 | 0.70 | 0.069 | 0 of 20 | 0 of 20 | 0 |
+| BART | 0.094 (0.090-0.096) | 1.06 | 3 of 20 | 0.71 | 0.074 | 0 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.3, sigma_u=0.15**
 
@@ -257,7 +259,7 @@ The first command continues from the results in `benchmarks/results/`. Delete th
 | Translog | 0.094 (0.091-0.098) | 1.00 | - | 0.69 | 0.084 | 0 of 20 | 0 of 20 | 0 |
 | Kernel | 0.100 (0.095-0.113) | 1.04 | 5 of 20 | 0.65 | 0.092 | 0 of 20 | 0 of 20 | 0 |
 | NN | 0.094 (0.091-0.098) | 0.99 | 13 of 20 | 0.70 | 0.079 | 0 of 20 | 0 of 20 | 0 |
-| BART | 0.094 (0.090-0.096) | 1.00 | 11 of 20 | 0.69 | 0.084 | 0 of 20 | 0 of 20 | 0 |
+| BART | 0.097 (0.093-0.102) | 1.03 | 9 of 20 | 0.69 | 0.092 | 0 of 20 | 0 of 20 | 0 |
 
 **n=300, sigma_v=0.3, sigma_u=0.15**
 
@@ -287,7 +289,7 @@ Seconds of the fastest fit on one processor core. Other programs were running, s
 | Translog | 0.006 | 0.007 | 0.01 |
 | Kernel | 0.2 | 0.7 | 6 |
 | NN | 5 | 6 | 14 |
-| BART | - | 105 | - |
+| BART | - | 242 | - |
 
 ### Kernel: local fits without noise
 
@@ -308,9 +310,9 @@ Coverage of the 95% credible intervals of efficiency, and the largest R-hat over
 
 | Frontier | Coverage, median (range) | Largest R-hat, median (range) |
 | --- | --- | --- |
-| cobb-douglas | 0.94 (0.88-0.97) | 1.25 (1.07-1.73) |
-| nonlinear | 0.95 (0.91-0.96) | 1.41 (1.10-1.98) |
-| saturating | 0.94 (0.85-0.97) | 1.29 (1.08-1.76) |
-| translog | 0.94 (0.82-0.97) | 1.19 (1.05-1.86) |
+| cobb-douglas | 0.94 (0.74-0.98) | 1.02 (1.01-1.12) |
+| nonlinear | 0.94 (0.78-0.97) | 1.06 (1.01-1.30) |
+| saturating | 0.94 (0.76-0.98) | 1.02 (1.01-1.13) |
+| translog | 0.94 (0.66-0.97) | 1.02 (1.01-1.08) |
 
 <!-- generated by benchmarks/model_comparison.py: end -->

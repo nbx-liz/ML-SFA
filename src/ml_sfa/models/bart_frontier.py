@@ -1,8 +1,9 @@
 """BART-based Stochastic Frontier Analysis estimator.
 
 Implements ``BARTFrontierSFA``, which models the production frontier using
-Bayesian Additive Regression Trees (BART) and simultaneously estimates
-inefficiency via a data-augmentation Gibbs sampler in PyMC.
+Bayesian Additive Regression Trees (BART) and simultaneously estimates the
+scales of noise and inefficiency in PyMC. The inefficiency of each firm is
+integrated out of the likelihood and drawn afterwards.
 
 The Bayesian framework naturally provides posterior distributions for
 technical efficiency, enabling credible interval estimation.
@@ -12,13 +13,19 @@ Requires ``pymc`` and ``pymc-bart`` (install via ``pip install ml-sfa[bart]``).
 
 from __future__ import annotations
 
-from typing import Self
+import warnings
+from typing import Any, Self
 
 import numpy as np
 import pymc as pm
 import pymc_bart as pmb
 
 from ml_sfa._types import FloatArray, InefficiencyType
+from ml_sfa.models._bart_error import (
+    composite_error_logp,
+    draw_inefficiency,
+    mean_inefficiency,
+)
 from ml_sfa.models._bart_rng import seeded_global_rngs
 from ml_sfa.models.base import BaseSFAEstimator, SFASummary
 from ml_sfa.models.parametric import _nll_exponential, _nll_half_normal
@@ -31,6 +38,10 @@ from ml_sfa.utils.distributions import (
 __all__ = ["BARTFrontierSFA"]
 
 _FRONTIER_TYPE = "bart"
+# By default PyMC-BART updates only 10% of the trees in a step. Updating all of
+# them with fewer particles gives more independent draws in the same time.
+_TREE_STEP = {"batch": (1.0, 1.0), "num_particles": 5}
+_MAX_RHAT = 1.05
 
 
 class _DiscardedTrees(list[object]):
@@ -43,8 +54,10 @@ class _DiscardedTrees(list[object]):
 class BARTFrontierSFA(BaseSFAEstimator):
     """BART-based Stochastic Frontier Analysis estimator.
 
-    Uses PyMC-BART for nonparametric frontier estimation with
-    data-augmented MCMC inference for simultaneous error decomposition.
+    Uses PyMC-BART for nonparametric frontier estimation with MCMC inference
+    for simultaneous error decomposition. The trees model the mean of ``y``;
+    the frontier is this mean plus (production) or minus (cost) the mean
+    inefficiency.
 
     Parameters
     ----------
@@ -60,13 +73,20 @@ class BARTFrontierSFA(BaseSFAEstimator):
     n_tune : int
         Number of tuning (burn-in) steps.
     n_chains : int
-        Number of MCMC chains.
+        Number of MCMC chains. Convergence can only be checked with at least 2.
     seed : int or None
         Random seed for reproducibility. Fits with the same seed, data and
         parameters give the same result in one environment, unless other
         threads use the NumPy global RNG during ``fit``. ``fit`` restores the
         NumPy global RNG state, but reseeds the numba RNG from OS entropy. If
         fits overlap in several threads, the NumPy state may stay changed.
+
+    Attributes
+    ----------
+    max_rhat_ : float
+        Largest R-hat over the two scales and the frontier values. It is close
+        to 1 when all chains agree; 1.01 is the usual limit. ``fit`` warns above
+        1.05. ``nan`` with a single chain.
 
     Notes
     -----
@@ -82,7 +102,7 @@ class BARTFrontierSFA(BaseSFAEstimator):
         *,
         cost: bool = False,
         n_trees: int = 50,
-        n_draws: int = 2000,
+        n_draws: int = 1000,
         n_tune: int = 1000,
         n_chains: int = 4,
         seed: int | None = None,
@@ -120,10 +140,34 @@ class BARTFrontierSFA(BaseSFAEstimator):
         params = np.array([1.0, np.log(self.sigma_v_), np.log(self.sigma_u_)])
         return -nll(params, frontier[:, None], y, self.cost)
 
-    def _build_model(self, X: np.ndarray, y: np.ndarray) -> pm.Model:
-        """Build the PyMC model with BART frontier and SFA error structure.
+    def _check_convergence(self, draws: Any) -> float:
+        """Return the largest R-hat, and warn if the draws are not reliable."""
+        if draws.sizes["chain"] < 2:
+            msg = (
+                "The convergence of a single chain cannot be checked. Use n_chains=2 "
+                "or more; the default is 4."
+            )
+            warnings.warn(msg, UserWarning, stacklevel=3)
+            return float("nan")
+        rhat = pm.rhat(draws)
+        # Keep nan: a value that cannot be checked must not look converged.
+        largest = float(
+            np.max([rhat[name].max(skipna=False) for name in rhat.data_vars])
+        )
+        if not largest <= _MAX_RHAT:
+            msg = (
+                f"The chains have not converged: the largest R-hat is {largest:.2f}, "
+                f"but it should be at most {_MAX_RHAT}. Raise n_tune and n_draws, for "
+                "example to twice their values, before you rely on the estimates."
+            )
+            warnings.warn(msg, UserWarning, stacklevel=3)
+        return largest
 
-        Uses data-augmentation approach: latent u_i is explicitly sampled.
+    def _build_model(self, X: np.ndarray, y: np.ndarray) -> pm.Model:
+        """Build the PyMC model with BART mean and SFA error structure.
+
+        ``mu`` is the mean of ``y``. The data determine it well, whereas the
+        level of the frontier depends on the mean inefficiency.
 
         Parameters
         ----------
@@ -137,7 +181,6 @@ class BARTFrontierSFA(BaseSFAEstimator):
         pm.Model
             The PyMC model ready for sampling.
         """
-        n = X.shape[0]
         sign = 1.0 if self.cost else -1.0
 
         with pm.Model() as model:
@@ -145,22 +188,18 @@ class BARTFrontierSFA(BaseSFAEstimator):
             sigma_v = pm.HalfNormal("sigma_v", sigma=1.0)
             sigma_u = pm.HalfNormal("sigma_u", sigma=1.0)
 
-            # BART frontier
+            # BART mean
             mu = pmb.BART("mu", X=X, Y=y, m=self.n_trees)
             # By default the trees of every draw go to a list in a separate
             # process, which keeps them as long as the model exists.
             type(mu.owner.op).all_trees = _DiscardedTrees()
 
-            # Latent inefficiency
-            if self.inefficiency == "half-normal":
-                u = pm.HalfNormal("u", sigma=sigma_u, shape=n)
-            else:
-                u = pm.Exponential("u", lam=1.0 / sigma_u, shape=n)
+            def logp(value: Any, mean: Any, s_v: Any, s_u: Any) -> Any:
+                level = mean_inefficiency(s_u, self.inefficiency)
+                shortfall = sign * (value - mean) + level
+                return composite_error_logp(shortfall, s_v, s_u, self.inefficiency)
 
-            # Observation: y = mu + sign*u + v
-            # Production: y = f(x) - u + v → mu - u
-            # Cost:       y = f(x) + u + v → mu + u
-            pm.Normal("y_obs", mu=mu + sign * u, sigma=sigma_v, observed=y)
+            pm.CustomDist("y_obs", mu, sigma_v, sigma_u, logp=logp, observed=y)
 
         return model
 
@@ -193,6 +232,7 @@ class BARTFrontierSFA(BaseSFAEstimator):
                 cores=1,
                 random_seed=self.seed,
                 progressbar=False,
+                pgbart=_TREE_STEP,
             )
 
         # Store results
@@ -205,13 +245,25 @@ class BARTFrontierSFA(BaseSFAEstimator):
         self.sigma_v_ = float(posterior["sigma_v"].mean().values)
         self.sigma_u_ = float(posterior["sigma_u"].mean().values)
 
-        # Frontier posterior mean
-        self._mu_posterior_mean: FloatArray = (
-            posterior["mu"].mean(dim=("chain", "draw")).values
+        # Frontier posterior: the mean of y, shifted by the mean inefficiency
+        sign = 1.0 if self.cost else -1.0
+        level = mean_inefficiency(posterior["sigma_u"], self.inefficiency)
+        frontier = posterior["mu"] - sign * level
+        self._mu_posterior_mean: FloatArray = frontier.mean(
+            dim=("chain", "draw")
+        ).values
+        self.max_rhat_ = self._check_convergence(
+            posterior[["sigma_v", "sigma_u"]].assign(frontier=frontier)
         )
 
-        # u posterior for TE computation
-        u_posterior = posterior["u"].values  # (chains, draws, n)
+        # u posterior for TE computation, shape (chains, draws, n)
+        u_posterior = draw_inefficiency(
+            sign * (y_val - frontier.transpose("chain", "draw", ...).values),
+            posterior["sigma_v"].values,
+            posterior["sigma_u"].values,
+            self.inefficiency,
+            np.random.default_rng(self.seed),
+        )
         self._u_posterior = u_posterior.reshape(-1, n_obs)  # (total_draws, n)
         te_posterior = np.exp(-self._u_posterior)
         self._te_posterior = te_posterior
