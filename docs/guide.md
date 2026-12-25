@@ -164,9 +164,6 @@ New observations work the same way, with `ParametricSFA` and `NNFrontierSFA`.
 | `frontier` | `"cobb-douglas"`, `"translog"` | `"translog"`, see [which model](benchmarks.md) |
 | `inefficiency` | `"half-normal"`, `"exponential"`, `"truncated-normal"` | `"half-normal"` |
 
-Write `frontier` exactly: it is not checked, and any other string than
-`"cobb-douglas"` fits a translog.
-
 Compare fits on the same data with AIC or BIC (lower is better):
 
 ```python
@@ -240,8 +237,9 @@ parameters, so call `coef_table()` and `inefficiency_test()` after it.
 When `mu_ / sigma_u_` reaches its lower limit of -10, the truncated normal is
 close to an exponential distribution. This is often a sign that inefficiency
 is exponential, and then a half-normal fit gives efficiencies that are too low.
-Fit both simpler distributions and use the one with the lower AIC. If the values
-are close, the data do not decide: report both.
+Fit both simpler distributions. At this limit the exponential nearly always has
+the lower AIC, so look at the size of the difference: below about 4, the data do
+not decide, and you should report both.
 
 ```python
 skewed = simulate_sfa(

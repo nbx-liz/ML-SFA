@@ -72,7 +72,7 @@ ParametricSFA.inefficiency_test()
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `frontier` | str | `"cobb-douglas"` | `"cobb-douglas"` or `"translog"`. The value is not checked: any other string fits a translog |
+| `frontier` | str | `"cobb-douglas"` | `"cobb-douglas"` or `"translog"` |
 | `inefficiency` | str | `"half-normal"` | `"half-normal"`, `"truncated-normal"` or `"exponential"` |
 | `cost` | bool | `False` | cost frontier instead of production frontier |
 | `max_iter` | int | `1000` | largest number of iterations of the optimiser |

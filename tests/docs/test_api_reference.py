@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+from functools import cached_property
 
 import pytest
 
@@ -31,6 +32,15 @@ def test_every_public_name_has_a_section_and_no_other() -> None:
 @pytest.mark.parametrize("name", NAMES)
 def test_section_matches_the_code(name: str) -> None:
     assert problems(name, _get(name), TEXT) == []
+
+
+def test_a_new_member_must_be_documented(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Methods of all kinds and properties cannot be added without the page."""
+    cls = _get("ParametricSFA")
+    for member in (classmethod(len), property(len), cached_property(len)):
+        with monkeypatch.context() as patch:
+            patch.setattr(cls, "extra", member, raising=False)
+            assert any("extra" in p for p in problems("ParametricSFA", cls, TEXT))
 
 
 @pytest.mark.parametrize(
