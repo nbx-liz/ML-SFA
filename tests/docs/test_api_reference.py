@@ -53,6 +53,9 @@ def test_section_matches_the_code(name: str) -> None:
             id="method",
         ),
         pytest.param("ParametricSFA", "`coef_names_`", "names", id="attribute"),
+        pytest.param(
+            "ParametricSFA", "| `coef_` |", "| `coef_`, `none_` |", id="invented"
+        ),
         pytest.param("KernelSFA", "### KernelSFA", "### Kernel", id="section"),
     ],
 )

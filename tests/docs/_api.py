@@ -7,6 +7,7 @@ import dataclasses
 import inspect
 import re
 import textwrap
+from types import FunctionType
 from typing import Any
 
 from ._markdown import split
@@ -14,6 +15,8 @@ from ._markdown import split
 MODULES = ("ml_sfa.models", "ml_sfa.data", "ml_sfa.evaluation")
 # ``name(parameters)`` from the start of a line to a parenthesis at the end of one.
 _ENTRY = re.compile(r"^([A-Za-z_][\w.]*)(\((?:.|\n)*?\))$", re.M)
+
+_MEMBERS = (FunctionType, property, classmethod, staticmethod)
 
 Parameters = list[tuple[str, str, Any]]
 
@@ -87,6 +90,17 @@ def table(section: str) -> list[tuple[str, Any]] | None:
     return rows
 
 
+def documented_attributes(section: str) -> set[str]:
+    """Return the names in the first column of the attribute table."""
+    match = re.search(
+        r"^\| Attribute \| Meaning \|\n\|[-| ]+\|\n((?:\|.*\n)*)", section, re.M
+    )
+    if match is None:
+        return set()
+    cells = [line.split("|")[1] for line in match.group(1).splitlines()]
+    return {name for cell in cells for name in re.findall(r"`(\w+)`", cell)}
+
+
 def actual(obj: Any) -> Parameters:
     """Return the parameters of a class or function, without ``self``."""
     keyword = inspect.Parameter.KEYWORD_ONLY
@@ -107,12 +121,12 @@ def _ours(cls: type) -> list[type]:
 
 
 def public_methods(cls: type) -> set[str]:
-    """Return the methods that the classes of this library define."""
+    """Return the methods and properties that the library's classes define."""
     return {
         name
         for c in _ours(cls)
         for name, value in vars(c).items()
-        if inspect.isfunction(value) and not name.startswith("_")
+        if isinstance(value, _MEMBERS) and not name.startswith("_")
     }
 
 
@@ -168,7 +182,9 @@ def problems(name: str, obj: Any, text: str) -> list[str]:
         owner, _, method = entry_name.partition(".")
         if owner != name or (method and method not in methods):
             found.append(f"{name}: documents {entry_name}, which does not exist")
-    for attribute in sorted(fitted_attributes(obj)):
-        if f"`{attribute}`" not in section:
-            found.append(f"{name}.{attribute}: attribute not documented")
+    attributes = fitted_attributes(obj)
+    listed = documented_attributes(section)
+    for attribute in sorted(attributes ^ listed):
+        where = "code" if attribute in attributes else "page"
+        found.append(f"{name}.{attribute}: attribute only in the {where}")
     return found

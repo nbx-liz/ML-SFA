@@ -10,6 +10,7 @@ import builtins
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from types import CodeType
 
 ROOT = Path(__file__).parents[2]
 GITHUB = "https://github.com/nbx-liz/ML-SFA/blob/main/"
@@ -24,6 +25,10 @@ NOT_RUN = {"python signature": "api.md", "python old": "migration.md"}
 OTHER = {"bash"}
 
 _FENCE = re.compile(r"^ *(`{3,}|~{3,})(.*)$")
+# Links with a title, reference links and their definitions, HTML links.
+_OTHER_LINKS = re.compile(
+    r"\]\([^)\s]+\s[^)]*\)|\]\[[^\]]*\]|^ *\[[^\]]+\]:.*$|<a\s[^>]*>", re.M
+)
 _NEEDS_EXTRAS = re.compile(r"NNFrontierSFA|BARTFrontierSFA|\btorch\b|\bpymc")
 
 
@@ -79,6 +84,11 @@ def fence_problems(page: str, text: str) -> list[str]:
     return problems
 
 
+def _compile(source: str, path: Path) -> CodeType:
+    # Without this module's own ``from __future__`` import: a reader has none.
+    return compile(source, str(path), "exec", dont_inherit=True)
+
+
 def run_block(path: Path, block: Block, namespace: dict[str, object]) -> None:
     """Run a block; errors point to the line of the page.
 
@@ -87,14 +97,14 @@ def run_block(path: Path, block: Block, namespace: dict[str, object]) -> None:
     source = "\n" * (block.line - 1) + block.source
     expected = RAISES.fullmatch(block.kind)
     if expected is None:
-        exec(compile(source, str(path), "exec"), namespace)
+        exec(_compile(source, path), namespace)
         return
     name = expected.group(1)
     lines = source.splitlines(keepends=True)
     # The last line that is not indented and does not close a bracket.
     last = max(i for i, line in enumerate(lines) if line[:1] not in " \t)]}#\n")
-    exec(compile("".join(lines[:last]), str(path), "exec"), namespace)
-    code = compile("\n" * last + "".join(lines[last:]), str(path), "exec")
+    exec(_compile("".join(lines[:last]), path), namespace)
+    code = _compile("\n" * last + "".join(lines[last:]), path)
     try:
         exec(code, namespace)
     except Exception as raised:
@@ -139,7 +149,11 @@ def anchors(text: str) -> set[str]:
 def link_problems(path: Path, root: Path) -> list[str]:
     """Report links to files or anchors of the repository that do not exist."""
     prose = re.sub(r"`[^`\n]*`", "", split(path.read_text(encoding="utf-8"))[1])
-    problems = []
+    # Other forms of links would not be checked, so they are errors.
+    problems = [
+        f"{path.name}: {link}: write links as [text](target)"
+        for link in _OTHER_LINKS.findall(prose)
+    ]
     for link in re.findall(r"\]\(([^)\s]+)\)", prose):
         if link.startswith(GITHUB):
             target, _, anchor = link[len(GITHUB) :].partition("#")
