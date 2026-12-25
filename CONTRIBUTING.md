@@ -49,12 +49,15 @@ Mark tests that take minutes with `slow`; they are skipped by default, and
 - `tests/integration/`: estimators on simulated data with known efficiency.
 - `tests/regression/`: one file per fixed bug, `test_reg_<issue>_<topic>.py`.
   The test must fail without the fix.
-- `tests/docs/`: runs the Python examples of the README.
+- `tests/docs/`: runs the Python examples of the README and of `docs/`, and
+  checks the API reference and the links against the repository.
 
 Fix the seed of every simulation and estimator. When a statistical test fails,
 find the cause before touching its threshold.
 
 ## Adding a model
+
+In short; [docs/add-model.md](docs/add-model.md) has the details and an example.
 
 1. Subclass `BaseSFAEstimator` in `src/ml_sfa/models/` and implement its
    abstract methods.

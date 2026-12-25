@@ -28,7 +28,7 @@ pip install "ml-sfa[bart]"  # adds BARTFrontierSFA (PyMC)
 ## Quick start
 
 ```python
-from ml_sfa.data.simulator import simulate_sfa
+from ml_sfa.data import simulate_sfa
 from ml_sfa.models import ParametricSFA
 
 # 500 firms, 2 inputs, known true efficiency
@@ -63,7 +63,7 @@ holds the output quantities and input prices.
 Compare models on simulated data with known efficiency:
 
 ```python
-from ml_sfa.data.simulator import simulate_sfa
+from ml_sfa.data import simulate_sfa
 from ml_sfa.evaluation import compare_models
 from ml_sfa.models import ParametricSFA
 
@@ -104,6 +104,11 @@ for result in results:
 
 ## Documentation
 
+- [User guide](https://github.com/nbx-liz/ML-SFA/blob/main/docs/guide.md): data format, results, checks of a fit, comparisons
+- [API reference](https://github.com/nbx-liz/ML-SFA/blob/main/docs/api.md): every public class and function
+- [FAQ](https://github.com/nbx-liz/ML-SFA/blob/main/docs/faq.md): usual problems, their causes and what to do
+- [Migrating from v0.1.0](https://github.com/nbx-liz/ML-SFA/blob/main/docs/migration.md)
+- [Adding a model](https://github.com/nbx-liz/ML-SFA/blob/main/docs/add-model.md): for contributors
 - [Tutorial notebook](https://github.com/nbx-liz/ML-SFA/blob/main/notebooks/model_showcase.ipynb): all four models
 - [Which model should I use?](https://github.com/nbx-liz/ML-SFA/blob/main/docs/benchmarks.md): comparison on simulated data
 - [Changelog](https://github.com/nbx-liz/ML-SFA/blob/main/CHANGELOG.md)
