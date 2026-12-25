@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pickle
 import tomllib
 import warnings
 from pathlib import Path
@@ -77,7 +78,9 @@ def test_wrong_x_raises(
 @pytest.mark.parametrize("method", _METHODS)
 @pytest.mark.parametrize("name", _MODELS)
 @pytest.mark.parametrize(
-    "columns", [[0, 1], [("in", "a"), ("in", "b")]], ids=["numbers", "tuples"]
+    "columns",
+    [[0, 1], [("in", "a"), ("in", "b")], [1.0, np.nan], [1, pd.NA]],
+    ids=["numbers", "tuples", "nan", "na"],
 )
 def test_columns_without_string_names_are_compared(
     name: str, method: str, columns: list[object]
@@ -88,10 +91,38 @@ def test_columns_without_string_names_are_compared(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         model = _make(name).fit(frame, _DATA.y)
-    _call(model, method, frame, _DATA.y)
+    _call(model, method, pickle.loads(pickle.dumps(frame)), _DATA.y)
     _call(model, method, _DATA.X, _DATA.y)  # an array has no names
     with pytest.raises(ValueError, match="in the same order"):
-        _call(model, method, frame[columns[::-1]], _DATA.y)
+        _call(model, method, frame.iloc[:, ::-1], _DATA.y)
+
+
+class _Table:
+    """A table of another library, whose ``columns`` have the given content."""
+
+    def __init__(self, X: np.ndarray, columns: object) -> None:
+        self.X = X
+        self.columns = columns
+
+    def __array__(self, dtype: object = None, copy: object = None) -> np.ndarray:
+        return np.array(self.X, dtype=dtype)
+
+
+def test_a_table_whose_columns_are_not_names_is_accepted() -> None:
+    """In PyArrow, ``columns`` holds the data."""
+    few = _DATA.X[:9]
+    model = ParametricSFA().fit(_Table(_DATA.X, list(_DATA.X.T)), _DATA.y)
+    np.testing.assert_array_equal(
+        model.predict(_Table(few, list(few.T))), model.predict(few)
+    )
+
+
+def test_names_of_other_tables_are_compared() -> None:
+    """scikit-learn does not see the names of polars, a list of strings."""
+    model = ParametricSFA().fit(_Table(_DATA.X, ["a", "b"]), _DATA.y)
+    model.predict(_Table(_DATA.X[:9], ["a", "b"]))
+    with pytest.raises(ValueError, match="in the same order"):
+        model.predict(_Table(_DATA.X[:9, ::-1], ["b", "a"]))
 
 
 def test_a_later_fit_on_an_array_forgets_the_columns() -> None:

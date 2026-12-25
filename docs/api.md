@@ -40,7 +40,8 @@ of one column is flattened with a warning. `X` without rows raises `ValueError`;
 sparse `X`, a single number as `y`, and column names of which only some are
 strings raise `TypeError`.
 
-Names can only be compared between two data frames. If only one of `fit` and the
+Names can only be compared between two data frames, and not between a polars and a
+PyArrow one. If only one of `fit` and the
 later call gets a data frame, columns are matched by position, and scikit-learn
 warns if the names are strings.
 

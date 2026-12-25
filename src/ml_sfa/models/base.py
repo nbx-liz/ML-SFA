@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Self
 
 import numpy as np
+import pandas as pd
 from sklearn.base import BaseEstimator
 from sklearn.utils.validation import (
     check_array,
@@ -28,10 +29,18 @@ __all__ = ["BaseSFAEstimator", "SFASummary"]
 _SAME_RTOL = 1e-5
 
 
-def _column_names(X: object) -> list[object] | None:
-    """Return the column names of a data frame, and None for other data."""
+def _column_names(X: object) -> pd.Index | None:
+    """Return the column names of a data frame, and None for other data.
+
+    Outside pandas, ``columns`` counts only if it is a list of strings, as in
+    polars. In PyArrow it holds the data; scikit-learn compares the names there.
+    """
     columns = getattr(X, "columns", None)
-    return None if columns is None else list(columns)
+    if isinstance(X, pd.DataFrame):
+        return pd.Index(list(X.columns))
+    if isinstance(columns, list) and all(isinstance(c, str) for c in columns):
+        return pd.Index(columns)
+    return None
 
 
 def same_inputs(X: FloatArray, X_train: FloatArray) -> bool:
@@ -280,13 +289,14 @@ class BaseSFAEstimator(BaseEstimator, abc.ABC):  # type: ignore[misc]
                 )
                 raise ValueError(msg)
         X_out: FloatArray = validate_data(self, X, reset=False, dtype="float64")
-        # scikit-learn compares names only if all are strings, so a frame with the
-        # default names 0, 1, ... needs a comparison of its own.
+        # scikit-learn does not compare names that are not strings, such as the
+        # default names 0, 1, ... of pandas, nor those of polars.
         fitted, columns = getattr(self, "_columns", None), _column_names(X)
-        if fitted is not None and columns is not None and columns != fitted:
+        # Unlike ==, equals() takes missing labels as equal.
+        if fitted is not None and columns is not None and not columns.equals(fitted):
             msg = (
                 "X must have the columns of fit, in the same order: "
-                f"expected {fitted}, got {columns}."
+                f"expected {list(fitted)}, got {list(columns)}."
             )
             raise ValueError(msg)
         return X_out
