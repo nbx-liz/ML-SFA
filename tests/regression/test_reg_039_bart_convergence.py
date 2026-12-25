@@ -229,7 +229,7 @@ def test_converged_fit_does_not_warn(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _fake_sampling(monkeypatch, chains=4, shift=0.0)
     ds = simulate_sfa(n_obs=30, n_inputs=2, seed=0)
     with warnings.catch_warnings():
-        warnings.simplefilter("error")
+        warnings.simplefilter("error", UserWarning)
         model = BARTFrontierSFA(seed=0).fit(ds.X, ds.y)
     assert 0.99 < model.max_rhat_ < 1.05
     assert calls[0]["pgbart"]["batch"] == (1.0, 1.0)  # all trees in every step
@@ -242,7 +242,9 @@ def test_different_chains_warn(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.warns(UserWarning, match="R-hat.*n_tune.*n_draws") as record:
         model = BARTFrontierSFA(seed=0).fit(ds.X, ds.y)
     assert model.max_rhat_ > 1.2
-    assert record[0].filename == __file__  # the line that called ``fit``
+    # Python itself can warn too, for example about fork() with several threads.
+    (warning,) = [w for w in record if "R-hat" in str(w.message)]
+    assert warning.filename == __file__  # the line that called ``fit``
 
 
 @pytest.mark.parametrize("name", ["sigma_v", "sigma_u", "frontier"])
