@@ -229,7 +229,7 @@ usually finds none.
 | inputs are collinear | coefficients are not unique; standard errors are `nan` | drop or combine columns |
 | sigma_v is almost zero | all deviations count as inefficiency; standard errors and test are `nan` | check for outliers and for output computed from the inputs; try another distribution |
 | not at a clear maximum | the optimiser did not reach a clear maximum | raise `max_iter`; simplify the frontier; use more data |
-| mu / sigma_u is at its limit | `mu` is not identified | use `"half-normal"` |
+| mu / sigma_u is at its limit | `mu` is not identified | fit `"exponential"` and `"half-normal"` and compare their AIC, see [below](#mu-at-its-limit) |
 | almost no noise (`NNFrontierSFA`) | the network follows the noise | raise `finetune_penalty`; use more data |
 | have not converged (`BARTFrontierSFA`) | MCMC chains disagree | raise `n_tune` and `n_draws` |
 | single chain (`BARTFrontierSFA`) | convergence cannot be checked | use `n_chains` of 2 or more |
@@ -237,6 +237,29 @@ usually finds none.
 `ParametricSFA.fit` itself does not warn, so call `coef_table()` and
 `inefficiency_test()` after it. It also does not check that there are enough
 observations: with fewer rows than parameters it still returns numbers.
+
+### mu at its limit
+
+When `mu_ / sigma_u_` reaches its lower limit of -10, the truncated normal is
+close to an exponential distribution. This is often a sign that inefficiency
+is exponential, and then a half-normal fit gives efficiencies that are too low.
+Fit both simpler distributions and use the one with the lower AIC. If the values
+are close, the data do not decide: report both.
+
+```python
+skewed = simulate_sfa(
+    n_obs=300, n_inputs=2, inefficiency_dist="exponential",
+    sigma_v=0.1, sigma_u=0.3, seed=0,
+)
+fits = {
+    name: ParametricSFA(inefficiency=name).fit(skewed.X, skewed.y)
+    for name in ("truncated-normal", "half-normal", "exponential")
+}
+truncated = fits["truncated-normal"]
+assert truncated.mu_ / truncated.sigma_u_ < -9.9
+aic = {name: fit.summary().aic for name, fit in fits.items()}
+assert aic["exponential"] < aic["half-normal"] - 10
+```
 
 ## Models with extras
 

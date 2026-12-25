@@ -44,8 +44,8 @@ print(model.efficiency(noisy.X, noisy.y).min())
 
 1. Check `cost`. Cost data need `cost=True`.
 2. Check that `y` is the logarithm of output or cost.
-3. Collect more observations, or remove sources of noise (outliers, errors of
-   measurement).
+3. Correct errors in the data, and collect more observations if you can. Do not
+   drop observations only to obtain inefficiency.
 4. Report that the data show no inefficiency. Do not rank firms on these scores.
 
 ## I fitted cost data and found no inefficiency
@@ -135,7 +135,7 @@ assert not np.allclose(small.coef_, tiny.coef_)
 | inputs are collinear | a column is constant or a combination of others | drop or combine columns |
 | sigma_v is almost zero | the model sees no noise | look for outliers, or output computed from the inputs |
 | not at a clear maximum | see the next question | |
-| mu / sigma_u is at its limit | `mu` of the truncated normal is not identified | use `"half-normal"` |
+| mu / sigma_u is at its limit | `mu` of the truncated normal is not identified | fit `"exponential"` and `"half-normal"` and compare their AIC, see [the guide](guide.md#mu-at-its-limit) |
 
 ```python
 collinear = np.column_stack([X, X[:, 0] * 2.0])

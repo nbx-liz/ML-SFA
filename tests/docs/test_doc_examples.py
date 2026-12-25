@@ -12,6 +12,7 @@ import pytest
 from ._markdown import (
     EXTRAS,
     ROOT,
+    RUN,
     Block,
     fence_problems,
     run_block,
@@ -19,9 +20,11 @@ from ._markdown import (
     split,
 )
 
-PAGES = [
-    ROOT / "docs" / name
-    for name in ("guide.md", "api.md", "faq.md", "migration.md", "add-model.md")
+PAGES = sorted((ROOT / "docs").glob("*.md"))
+WITH_EXAMPLES = [
+    page
+    for page in PAGES
+    if any(b.kind == RUN for b in split(page.read_text(encoding="utf-8"))[0])
 ]
 EXTRAS_BLOCKS = [
     (page, block)
@@ -37,7 +40,13 @@ def test_every_block_has_a_known_kind(page: Path) -> None:
     assert fence_problems(page.name, page.read_text(encoding="utf-8")) == []
 
 
-@pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)
+def test_the_pages_with_examples_are_found() -> None:
+    """The search for examples does not come back empty."""
+    names = {page.name for page in WITH_EXAMPLES}
+    assert names >= {"guide.md", "api.md", "faq.md", "migration.md", "add-model.md"}
+
+
+@pytest.mark.parametrize("page", WITH_EXAMPLES, ids=lambda p: p.name)
 def test_page_examples_run(page: Path) -> None:
     """The blocks of a page run in order, as a reader would run them."""
     assert run_page(page) > 0
@@ -65,6 +74,7 @@ def test_there_are_examples_with_extras() -> None:
     [
         ("```python\nassert 1 == 2\n```\n", AssertionError),
         ("```python\nundefined_name\n```\n", NameError),
+        ("```python\ndef f(x: Undefined): ...\n```\n", NameError),
         ("```python raises ValueError\nx = 1\n```\n", AssertionError),
         ("```python raises ValueError\nraise KeyError(1)\n```\n", KeyError),
     ],

@@ -23,6 +23,21 @@ def test_readme_links_to_every_page(name: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        '[a](missing.md "title")',
+        "[a][x]",
+        "[x]: missing.md",
+        '<a href="missing.md">a</a>',
+    ],
+)
+def test_a_form_that_is_not_checked_is_reported(tmp_path: Path, text: str) -> None:
+    page = tmp_path / "page.md"
+    page.write_text(f"# Page\n\n{text}\n")
+    assert link_problems(page, tmp_path)
+
+
+@pytest.mark.parametrize(
     "link",
     ["missing.md", "other.md#no-such-heading", "#nowhere", f"{GITHUB}docs/none.md"],
 )

@@ -61,8 +61,8 @@ KernelSFA(inefficiency="exponential").fit(data.X, data.y)
 ## Changes in results
 
 - `ParametricSFA` has a more accurate optimiser. v0.1.0 could stop before the
-  maximum for large values of `y`, and for translog frontiers with inputs in
-  large units, and then often found no inefficiency. With little noise or small
+  maximum when `y` has a large spread, and for some translog frontiers with
+  inputs in large units, and then often found no inefficiency. With little noise or small
   samples a fit can end in another maximum. With much noise, truncated-normal
   models have a larger error of the efficiencies than before.
 - `NNFrontierSFA` with `monotonic=True` could only represent convex frontiers. It

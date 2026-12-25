@@ -363,7 +363,7 @@ SFASummary(
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
 | `n_obs` | int | required | observations used in `fit` |
-| `n_params` | int | required | number of parameters (see each estimator; for `KernelSFA`, observations times inputs plus 3) |
+| `n_params` | int | required | number of parameters (see each estimator; for `KernelSFA`, observations times (inputs + 3)) |
 | `log_likelihood` | float | required | log-likelihood |
 | `aic` | float | required | Akaike criterion; `nan` if not defined |
 | `bic` | float | required | Bayesian criterion; `nan` if not defined |
