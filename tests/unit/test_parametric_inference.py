@@ -189,8 +189,9 @@ def test_no_noise_gives_nan(dist: InefficiencyType) -> None:
         assert np.isnan(model.inefficiency_test().p_value)
 
 
+@pytest.mark.parametrize("collinear", [False, True])
 @pytest.mark.parametrize("cost", [False, True])
-def test_size_in_small_samples(cost: bool) -> None:
+def test_size_in_small_samples(cost: bool, collinear: bool) -> None:
     """Small samples without inefficiency are not rejected more often than 5%.
 
     The noise estimate vanishes in about a tenth of them. The statistic is then
@@ -201,6 +202,8 @@ def test_size_in_small_samples(cost: bool) -> None:
         rng = np.random.default_rng(seed)
         X = rng.uniform(1.0, 10.0, (30, 2))
         y = 0.2 * np.log(X).sum(axis=1) + 0.2 * rng.normal(size=30)
+        if collinear:
+            X = np.column_stack([X, X[:, 0]])
         model = ParametricSFA(cost=cost).fit(X, y)
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -250,6 +253,42 @@ def test_checks_of_the_maximum(offset: float, curvature: float, accepted: bool) 
     )
     assert np.isfinite(result.matrix).all() == accepted
     assert result.regular == accepted
+
+
+def test_large_samples_may_lose_more_likelihood() -> None:
+    """The tolerance of the optimiser is relative, so its loss grows with n."""
+
+    def check(n: int) -> bool:
+        y = np.tile([-1.0, 1.0], n // 2)
+        return coefficient_covariance(
+            lambda p, design: 0.0,
+            np.zeros(3),
+            np.ones((n, 1)),
+            y,
+            cost=False,
+            lr_statistic=-0.3,
+            max_mu_ratio=10.0,
+        ).regular
+
+    assert not check(1000)
+    assert check(500_000)
+
+
+def test_two_level_input_in_a_translog_model() -> None:
+    """Its square is collinear, but the test for inefficiency still works."""
+    X, y = simulate(0)
+    levels = np.random.default_rng(1).integers(1, 3, len(X)).astype(float)
+    model = ParametricSFA("translog").fit(np.column_stack([X, levels]), y)
+    with pytest.warns(UserWarning, match="collinear"):
+        assert model.coef_table()["std_error"].isna().all()
+    assert model.inefficiency_test().p_value < 0.05
+
+
+def test_collinear_inputs_do_not_hide_an_early_stop() -> None:
+    X, y = simulate(0)
+    model = ParametricSFA().fit(np.column_stack([X, X[:, 0]]), 1000.0 * y)
+    with pytest.warns(UserWarning, match="maximum"):
+        assert np.isnan(model.inefficiency_test().p_value)
 
 
 def test_tiny_gain_is_no_inefficiency() -> None:

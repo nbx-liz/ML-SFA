@@ -167,22 +167,25 @@ def coefficient_covariance(
     )
     if not lr_statistic > _MIN_CONVERGED_LR + _MIN_CONVERGED_LR_PER_OBS * n:
         return not_at_maximum
-    if np.linalg.matrix_rank(Z) < k:
-        return Covariance(
-            unknown, "the inputs are collinear, so the coefficients are not unique"
-        )
 
     # Work with orthogonal columns: correlated translog terms would otherwise
-    # make the finite differences inaccurate.
-    Q, R = np.linalg.qr(Z)
-    Q, R = Q * np.sqrt(n), R / np.sqrt(n)
-    to_beta = np.linalg.inv(R)
+    # make the finite differences inaccurate. Collinear inputs only reduce the
+    # number of columns, so the checks of the fit apply to them as well.
+    U, singular, Vt = np.linalg.svd(Z, full_matrices=False)
+    rank = int(np.sum(singular > singular[0] * max(n, k) * np.finfo(float).eps))
+    Q = U[:, :rank] * np.sqrt(n)
+    to_beta = Vt[:rank].T * (np.sqrt(n) / singular[:rank])
+    collinear = Covariance(
+        unknown, "the inputs are collinear, so the coefficients are not unique"
+    )
 
     if lr_statistic < MIN_LR_STATISTIC:
         residuals = y - Q @ (Q.T @ y / n)
         skewness = float(skew(residuals)) * (1.0 if cost else -1.0)
         if skewness > 0.0 and n * skewness**2 / 6.0 > _MAX_SKEWNESS_STATISTIC:
             return not_at_maximum
+        if rank < k:
+            return collinear
         variance = float(np.mean(residuals**2))
         return Covariance(
             variance / n * to_beta @ to_beta.T,
@@ -201,8 +204,8 @@ def coefficient_covariance(
         )
 
     sigma_v = float(np.exp(params[k]))
-    scales = np.append(np.full(k, sigma_v), np.ones(len(params) - k))
-    point = np.append(R @ params[:k], params[k:])
+    scales = np.append(np.full(rank, sigma_v), np.ones(len(params) - k))
+    point = np.append(Q.T @ (Z @ params[:k]) / n, params[k:])
     gradient, hessian = _derivatives(lambda p: nll(p, Q), point, _STEP * scales)
     gradient, hessian = gradient / _STEP, hessian / _STEP**2
 
@@ -214,7 +217,9 @@ def coefficient_covariance(
     inverse = np.linalg.inv(hessian)
     if np.sqrt(gradient @ inverse @ gradient) > _MAX_DISTANCE:
         return not_at_maximum
-    return Covariance(sigma_v**2 * to_beta @ inverse[:k, :k] @ to_beta.T)
+    if rank < k:
+        return collinear
+    return Covariance(sigma_v**2 * to_beta @ inverse[:rank, :rank] @ to_beta.T)
 
 
 def coefficient_table(
