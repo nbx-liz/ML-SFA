@@ -11,7 +11,11 @@ from scipy.stats import norm
 
 from ml_sfa._types import FloatArray, FrontierType, InefficiencyType
 from ml_sfa.models import ParametricSFA
-from ml_sfa.models._inference import normal_log_likelihood
+from ml_sfa.models._inference import (
+    coefficient_covariance,
+    likelihood_ratio_test,
+    normal_log_likelihood,
+)
 from ml_sfa.models.parametric import build_design_matrix
 
 DISTRIBUTIONS: list[InefficiencyType] = [
@@ -181,6 +185,76 @@ def test_no_noise_gives_nan(dist: InefficiencyType) -> None:
         table = model.coef_table()
     assert table[["std_error", "z", "p_value", "ci_lower"]].isna().all(axis=None)
     np.testing.assert_array_equal(table["estimate"], model.coef_)
+    with pytest.warns(UserWarning, match="sigma_v"):
+        assert np.isnan(model.inefficiency_test().p_value)
+
+
+@pytest.mark.parametrize("cost", [False, True])
+def test_size_in_small_samples(cost: bool) -> None:
+    """Small samples without inefficiency are not rejected more often than 5%.
+
+    The noise estimate vanishes in about a tenth of them. The statistic is then
+    large, although there is no inefficiency.
+    """
+    rejected, unknown = 0, 0
+    for seed in range(300):
+        rng = np.random.default_rng(seed)
+        X = rng.uniform(1.0, 10.0, (30, 2))
+        y = 0.2 * np.log(X).sum(axis=1) + 0.2 * rng.normal(size=30)
+        model = ParametricSFA(cost=cost).fit(X, y)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            p_value = model.inefficiency_test().p_value
+        assert np.isnan(p_value) == bool(caught)
+        unknown += int(np.isnan(p_value))
+        rejected += int(p_value < 0.05)
+    assert unknown > 0
+    assert rejected / 300 <= 0.08
+
+
+@pytest.mark.parametrize("cost", [False, True])
+@pytest.mark.parametrize("dist", DISTRIBUTIONS)
+def test_stop_at_no_inefficiency_is_noticed(dist: InefficiencyType, cost: bool) -> None:
+    """For large values of y, the optimiser stops although the data are skewed."""
+    X, y = simulate(0, cost=cost)
+    model = ParametricSFA(inefficiency=dist, cost=cost).fit(X, 1000.0 * y)
+    with pytest.warns(UserWarning, match="maximum"):
+        assert model.coef_table()["std_error"].isna().all()
+    if dist != "truncated-normal":
+        with pytest.warns(UserWarning, match="maximum"):
+            assert np.isnan(model.inefficiency_test().p_value)
+
+
+@pytest.mark.parametrize(
+    ("offset", "curvature", "accepted"),
+    [(0.1, 1.0, True), (0.9, 1.0, False), (0.0, 1e-8, False), (0.0, -1.0, False)],
+)
+def test_checks_of_the_maximum(offset: float, curvature: float, accepted: bool) -> None:
+    """A quadratic function shows the effect of each check alone.
+
+    ``offset`` is the distance to the maximum in standard errors.
+    """
+    rng = np.random.default_rng(0)
+    Z = np.column_stack([np.ones(50), rng.normal(size=50)])
+    y = rng.normal(size=50)
+
+    def nll(p: FloatArray, design: FloatArray) -> float:
+        return float(
+            0.5 * np.sum((p[:2] - [offset, 0.0]) ** 2)
+            + 0.5 * curvature * p[2] ** 2
+            + 0.5 * p[3] ** 2
+        )
+
+    result = coefficient_covariance(
+        nll, np.zeros(4), Z, y, cost=False, lr_statistic=5.0, max_mu_ratio=10.0
+    )
+    assert np.isfinite(result.matrix).all() == accepted
+    assert result.regular == accepted
+
+
+def test_tiny_gain_is_no_inefficiency() -> None:
+    assert likelihood_ratio_test(5e-4).p_value == 1.0
+    assert likelihood_ratio_test(5e-3).p_value < 0.5
 
 
 def test_mu_on_its_bound_gives_nan() -> None:

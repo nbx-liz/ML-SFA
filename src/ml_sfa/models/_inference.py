@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
-from scipy.stats import chi2, norm
+from scipy.stats import chi2, norm, skew
 
 from ml_sfa._types import FloatArray, FrontierType
 
@@ -26,8 +26,14 @@ __all__ = [
 # inefficiency are above 1e-3.
 MIN_LR_STATISTIC = 1e-3
 # Least squares is a special case of the model, so a fit that is clearly worse
-# has not reached the maximum. The small sigma_u above costs less than 2e-3.
+# has not reached the maximum. The loss from the tolerance of the optimiser grows
+# with the number of observations.
 _MIN_CONVERGED_LR = -0.1
+_MIN_CONVERGED_LR_PER_OBS = -1e-6
+# sigma_u = 0 is a maximum only if the least squares residuals are not skewed
+# towards inefficiency (Waldman, 1982). The limit applies to n * skewness^2 / 6,
+# which was below 0.02 in simulated fits that ended there correctly.
+_MAX_SKEWNESS_STATISTIC = 0.1
 # Above this sigma_u / sigma_v, the likelihood hardly depends on sigma_v.
 _MAX_SIGMA_RATIO = 1e3
 # Largest accepted distance from the maximum, in standard errors.
@@ -66,13 +72,13 @@ class Covariance:
         Covariance matrix, ``nan`` if unknown.
     warning : str or None
         What a user of the standard errors must know.
-    at_maximum : bool
-        ``False`` if the estimates are not at a maximum of the likelihood.
+    regular : bool
+        ``False`` if the likelihood ratio test is not valid either.
     """
 
     matrix: FloatArray
     warning: str | None = None
-    at_maximum: bool = True
+    regular: bool = True
 
 
 def coefficient_names(inputs: Sequence[str], frontier: FrontierType) -> list[str]:
@@ -119,6 +125,7 @@ def coefficient_covariance(
     Z: FloatArray,
     y: FloatArray,
     *,
+    cost: bool,
     lr_statistic: float,
     max_mu_ratio: float,
 ) -> Covariance:
@@ -136,6 +143,8 @@ def coefficient_covariance(
         Design matrix.
     y : FloatArray
         Observed output.
+    cost : bool
+        ``True`` for a cost frontier.
     lr_statistic : float
         Likelihood ratio statistic against the model without inefficiency.
     max_mu_ratio : float
@@ -152,10 +161,11 @@ def coefficient_covariance(
     unknown = np.full((k, k), np.nan)
     not_at_maximum = Covariance(
         unknown,
-        "the estimates are not at a clear maximum of the likelihood",
-        at_maximum=False,
+        "the estimates are not at a clear maximum of the likelihood. Dividing each "
+        "input by its mean, or a larger max_iter, may help. y must be a logarithm",
+        regular=False,
     )
-    if not lr_statistic > _MIN_CONVERGED_LR:
+    if not lr_statistic > _MIN_CONVERGED_LR + _MIN_CONVERGED_LR_PER_OBS * n:
         return not_at_maximum
     if np.linalg.matrix_rank(Z) < k:
         return Covariance(
@@ -169,7 +179,11 @@ def coefficient_covariance(
     to_beta = np.linalg.inv(R)
 
     if lr_statistic < MIN_LR_STATISTIC:
-        variance = float(np.mean((y - Q @ (Q.T @ y / n)) ** 2))
+        residuals = y - Q @ (Q.T @ y / n)
+        skewness = float(skew(residuals)) * (1.0 if cost else -1.0)
+        if skewness > 0.0 and n * skewness**2 / 6.0 > _MAX_SKEWNESS_STATISTIC:
+            return not_at_maximum
+        variance = float(np.mean(residuals**2))
         return Covariance(
             variance / n * to_beta @ to_beta.T,
             "the model found no inefficiency; the standard errors are those of "
@@ -177,7 +191,9 @@ def coefficient_covariance(
         )
     if params[k + 1] - params[k] > np.log(_MAX_SIGMA_RATIO):
         return Covariance(
-            unknown, "sigma_v is almost zero, so the usual theory does not apply"
+            unknown,
+            "sigma_v is almost zero, so the usual theory does not apply",
+            regular=False,
         )
     if len(params) > k + 2 and abs(params[k + 2]) > 0.999 * max_mu_ratio:
         return Covariance(

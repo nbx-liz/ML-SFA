@@ -554,6 +554,7 @@ class ParametricSFA(BaseSFAEstimator):
             result.x,
             Z,
             y_val,
+            cost=self.cost,
             lr_statistic=self._lr_statistic,
             max_mu_ratio=MAX_MU_RATIO,
         )
@@ -706,7 +707,9 @@ class ParametricSFA(BaseSFAEstimator):
         InefficiencyTest
             Test statistic and p value. A small p value means that the data
             show inefficiency. Both are ``nan``, with a warning, if the
-            optimiser did not reach the maximum of the likelihood.
+            optimiser did not reach the maximum of the likelihood, or if
+            ``sigma_v_`` is almost zero. The latter also happens in small
+            samples without inefficiency, so it is no evidence for it.
 
         Raises
         ------
@@ -721,7 +724,7 @@ class ParametricSFA(BaseSFAEstimator):
                 "because mu is not identified without inefficiency."
             )
             raise NotImplementedError(msg)
-        if not self._covariance.at_maximum:
+        if not self._covariance.regular:
             msg = f"Test for inefficiency: {self._covariance.warning}."
             warnings.warn(msg, UserWarning, stacklevel=2)
             return InefficiencyTest(float("nan"), float("nan"))
