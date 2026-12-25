@@ -30,6 +30,7 @@ def _collapsed(
         monotonic=monotonic,
         cost=cost,
         finetune_epochs=5,
+        finetune_penalty=0.0,  # these tests compare likelihoods alone
     )
     torch.manual_seed(0)
     net = model._build_net(2)
