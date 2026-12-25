@@ -45,12 +45,43 @@ def test_units_of_the_inputs_do_not_matter(bandwidth: float | str) -> None:
     assert np.max(np.abs(result - expected)) < 0.05
 
 
-def test_bandwidth_rules() -> None:
-    """``"auto"`` is the default and three times ``"scott"``."""
-    ln_x = np.log(simulate_sfa(n_obs=50, n_inputs=2, seed=0).X)
-    scott = KernelSFA(bandwidth="scott")._compute_bandwidth(ln_x)
-    np.testing.assert_allclose(scott, 50 ** (-1 / 6) * ln_x.std(axis=0))
-    np.testing.assert_allclose(KernelSFA()._compute_bandwidth(ln_x), 3.0 * scott)
+def test_scott_and_numbers() -> None:
+    """``bandwidth_`` holds Scott's rule for ln X, or the given number."""
+    ds = simulate_sfa(n_obs=50, n_inputs=2, seed=0)
+    scott = KernelSFA(bandwidth="scott", seed=0).fit(ds.X, ds.y).bandwidth_
+    np.testing.assert_allclose(scott, 50 ** (-1 / 6) * np.log(ds.X).std(axis=0))
+    number = KernelSFA(bandwidth=0.7, seed=0).fit(ds.X, ds.y).bandwidth_
+    np.testing.assert_array_equal(number, [0.7, 0.7])
+
+
+def test_auto_bandwidth_follows_the_shape_of_the_frontier() -> None:
+    """Wide for a line in ln X, narrow for strong bends."""
+    rng = np.random.default_rng(0)
+    ln_x = np.log(rng.uniform(1.0, 10.0, size=(200, 1)))
+    errors = rng.normal(0.0, 0.1, 200) - np.abs(rng.normal(0.0, 0.3, 200))
+    factors = [
+        KernelSFA()._compute_bandwidth(ln_x, f + errors)
+        / KernelSFA(bandwidth="scott")._compute_bandwidth(ln_x, f)
+        for f in (0.5 * ln_x[:, 0], np.sin(3.0 * ln_x[:, 0]))
+    ]
+    np.testing.assert_allclose(np.ravel(factors), [4.5, 1.0])
+
+
+def test_strong_bends_are_followed() -> None:
+    """A fixed wide bandwidth has 1.5 times the error of translog here."""
+    ratios = []
+    for seed in range(3):
+        rng = np.random.default_rng(seed)
+        X = rng.uniform(1.0, 10.0, size=(200, 1))
+        u = np.abs(rng.normal(0.0, 0.3, 200))
+        frontier = 0.5 * np.log(X[:, 0]) + 0.4 * np.sin(3.0 * np.log(X[:, 0]))
+        y = frontier + rng.normal(0.0, 0.05, 200) - u
+        errors = [
+            np.sqrt(np.mean((model.fit(X, y).efficiency(X, y) - np.exp(-u)) ** 2))
+            for model in (KernelSFA(seed=0), ParametricSFA("translog"))
+        ]
+        ratios.append(errors[0] / errors[1])
+    assert np.median(ratios) < 0.8
 
 
 @pytest.mark.parametrize("value", [0.0, -1.0])

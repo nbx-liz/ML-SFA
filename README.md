@@ -91,7 +91,7 @@ for result in results:
   observations or with little noise. It then counts every deviation from the
   frontier as inefficiency, and `fit` warns.
 - `KernelSFA` supports only half-normal inefficiency and a Gaussian kernel. It
-  reports inefficiency even where there is almost none, and fits one model per
+  often reports inefficiency where there is almost none, and fits one model per
   observation, so it is slow on large data.
 - `BARTFrontierSFA` supports half-normal and exponential inefficiency. Its
   `credible_interval` is only available for the training data.
