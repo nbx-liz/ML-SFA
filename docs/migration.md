@@ -1,6 +1,6 @@
 # Migrating from v0.1.0
 
-This page is for users of v0.1.0 who move to the next release. All changes are in
+This page is for users of v0.1.0 who move to v0.2.0. All changes are in
 the [changelog](../CHANGELOG.md).
 
 **Numerical results change for every model.** Fit again, and do not mix numbers

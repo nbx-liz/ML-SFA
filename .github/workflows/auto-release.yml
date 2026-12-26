@@ -20,41 +20,43 @@ jobs:
 
       - name: Extract version from PR title
         id: version
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
         run: |
-          TITLE="${{ github.event.pull_request.title }}"
           VERSION=$(echo "$TITLE" | grep -oP 'v\d+\.\d+\.\d+')
           echo "tag=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Extracted version: $VERSION"
 
       - name: Validate tag does not exist
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          if git rev-parse "${{ steps.version.outputs.tag }}" >/dev/null 2>&1; then
-            echo "::error::Tag ${{ steps.version.outputs.tag }} already exists"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "::error::Tag $TAG already exists"
             exit 1
           fi
 
+      # The notes go through a file: in a command, the shell would run the text
+      # between backticks.
       - name: Extract release notes from CHANGELOG
-        id: notes
-        run: |
-          TAG="${{ steps.version.outputs.tag }}"
-          VER="${TAG#v}"
-          NOTES=$(awk "/^## \[${VER}\]/{flag=1; next} /^## \[/{flag=0} flag" CHANGELOG.md)
-          echo "notes<<EOFNOTES" >> "$GITHUB_OUTPUT"
-          echo "$NOTES" >> "$GITHUB_OUTPUT"
-          echo "EOFNOTES" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: python3 scripts/release.py notes "$TAG" > "$RUNNER_TEMP/notes.md"
 
       - name: Create tag
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          git tag "${{ steps.version.outputs.tag }}"
-          git push origin "${{ steps.version.outputs.tag }}"
+          git tag "$TAG"
+          git push origin "$TAG"
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release create "${{ steps.version.outputs.tag }}" \
-            --title "${{ steps.version.outputs.tag }}" \
-            --notes "${{ steps.notes.outputs.notes }}"
+          gh release create "$TAG" --verify-tag --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md"
 
   # GITHUB_TOKEN push does not trigger other workflows,
   # so we call release.yml directly via workflow_call.

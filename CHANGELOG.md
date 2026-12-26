@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
+The numerical results of every model change, and wrong input now raises errors.
+`docs/migration.md` says what users of v0.1.0 have to check.
+
 ### Added
 
 - LICENSE file, citation metadata, contribution guide, security policy and code
