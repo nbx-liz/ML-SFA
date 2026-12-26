@@ -364,6 +364,30 @@ other = ParametricSFA(frontier="translog").fit(X * 1000.0, shifted)
 np.testing.assert_allclose(base, other.efficiency(X * 1000.0, shifted), atol=1e-6)
 ```
 
+## Why does another program report other efficiencies?
+
+**Cause.** There are two usual definitions. ML-SFA reports `exp(-E[u])` (Jondrow,
+Lovell, Materov and Schmidt, 1982). FRONTIER 4.1 reports `E[exp(-u)]` (Battese and
+Coelli, 1988), which is never lower. In the [comparison](validation.md) with
+FRONTIER, the two differ by up to 0.011 for a firm, and the estimates are the same.
+
+**What to do.** Compare the coefficients and the log-likelihood first. For the
+other definition in a half-normal production model:
+
+```python
+from scipy.stats import norm
+
+model = ParametricSFA().fit(X, y)
+variance = model.sigma_v_**2 + model.sigma_u_**2
+location = (model.predict(X) - y) * model.sigma_u_**2 / variance
+scale = model.sigma_v_ * model.sigma_u_ / np.sqrt(variance)
+ratio = norm.cdf(location / scale - scale) / norm.cdf(location / scale)
+battese_coelli = np.exp(scale**2 / 2 - location) * ratio
+assert np.all(battese_coelli >= model.efficiency(X, y))
+```
+
+For a cost frontier, use `y - model.predict(X)` in `location`.
+
 ## Why does a method after fit raise for my columns?
 
 **Cause.** After `fit` on a data frame, later data frames must have the same

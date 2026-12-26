@@ -26,9 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the tests run them. (#51)
 - Tests with Python 3.13 and the newest versions of the dependencies, among them
   PyMC 6. (#51, #58)
+- `docs/validation.md` compares `ParametricSFA` with published results of FRONTIER
+  4.1 and FronPy. (#59)
 
 ### Changed
 
+- `statsmodels` and `matplotlib` are no longer installed. The package never used
+  them. (#60)
 - Methods after `fit` raise `ValueError` for wrong input: another number of
   columns, columns of a data frame with other names or in another order, NaN or
   infinity, or `y` that is not one value per row. Before, they could return

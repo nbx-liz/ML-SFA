@@ -46,6 +46,7 @@ Thumbs.db
 data/raw/
 data/processed/
 *.csv
+!tests/data/*.csv
 *.parquet
 !configs/*.csv
 
