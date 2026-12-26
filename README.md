@@ -109,7 +109,7 @@ for result in results:
 - [FAQ](https://github.com/nbx-liz/ML-SFA/blob/main/docs/faq.md): usual problems, their causes and what to do
 - [Migrating from v0.1.0](https://github.com/nbx-liz/ML-SFA/blob/main/docs/migration.md)
 - [Adding a model](https://github.com/nbx-liz/ML-SFA/blob/main/docs/add-model.md): for contributors
-- [Tutorial notebook](https://github.com/nbx-liz/ML-SFA/blob/main/notebooks/model_showcase.ipynb): all four models
+- [Tutorial notebooks](https://github.com/nbx-liz/ML-SFA/blob/main/notebooks/README.md): eight, from a first fit to model comparison
 - [Which model should I use?](https://github.com/nbx-liz/ML-SFA/blob/main/docs/benchmarks.md): comparison on simulated data
 - [Changelog](https://github.com/nbx-liz/ML-SFA/blob/main/CHANGELOG.md)
 - [Contributing](https://github.com/nbx-liz/ML-SFA/blob/main/CONTRIBUTING.md)
