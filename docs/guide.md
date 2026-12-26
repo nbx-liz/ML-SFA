@@ -175,8 +175,10 @@ for frontier_name in ("cobb-douglas", "translog"):
     for distribution in ("half-normal", "exponential", "truncated-normal"):
         fit = ParametricSFA(frontier=frontier_name, inefficiency=distribution)
         result = fit.fit(X, y).summary()
-        print(f"{frontier_name:13s} {distribution:16s} "
-              f"AIC {result.aic:7.1f}  BIC {result.bic:7.1f}")
+        print(
+            f"{frontier_name:13s} {distribution:16s} "
+            f"AIC {result.aic:7.1f}  BIC {result.bic:7.1f}"
+        )
 ```
 
 - Compare only fits with the same `y` and the same rows.
@@ -202,7 +204,10 @@ output = rng.uniform(1, 10, n)
 wage = rng.uniform(1, 3, n)
 rent = rng.uniform(1, 3, n)
 log_cost = (
-    1.0 + 0.9 * np.log(output) + 0.6 * np.log(wage) + 0.4 * np.log(rent)
+    1.0
+    + 0.9 * np.log(output)
+    + 0.6 * np.log(wage)
+    + 0.4 * np.log(rent)
     + rng.normal(0, 0.1, n)  # noise
     + np.abs(rng.normal(0, 0.3, n))  # inefficiency raises cost
 )
@@ -247,8 +252,12 @@ not decide, and you should report both.
 
 ```python
 skewed = simulate_sfa(
-    n_obs=300, n_inputs=2, inefficiency_dist="exponential",
-    sigma_v=0.1, sigma_u=0.3, seed=0,
+    n_obs=300,
+    n_inputs=2,
+    inefficiency_dist="exponential",
+    sigma_v=0.1,
+    sigma_u=0.3,
+    seed=0,
 )
 fits = {
     name: ParametricSFA(inefficiency=name).fit(skewed.X, skewed.y)
@@ -349,8 +358,12 @@ recovers it. Choose a sample size, noise and inefficiency that resemble your dat
 from ml_sfa.evaluation import compare_models, results_to_dataframe
 
 data = simulate_sfa(
-    n_obs=300, n_inputs=2, frontier_type="translog",
-    sigma_v=0.15, sigma_u=0.3, seed=0,
+    n_obs=300,
+    n_inputs=2,
+    frontier_type="translog",
+    sigma_v=0.15,
+    sigma_u=0.3,
+    seed=0,
 )
 results = compare_models(
     {

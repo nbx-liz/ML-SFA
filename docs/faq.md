@@ -413,7 +413,9 @@ import pandas as pd
 columns = ["labour", "capital", "energy"][: X.shape[1]]
 frame = pd.DataFrame(X, columns=columns)
 named = ParametricSFA().fit(frame, y)
-np.testing.assert_allclose(named.predict(frame[::-1][columns]), named.predict(frame)[::-1])
+np.testing.assert_allclose(
+    named.predict(frame[::-1][columns]), named.predict(frame)[::-1]
+)
 ```
 
 ```python raises ValueError
