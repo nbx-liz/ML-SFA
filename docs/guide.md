@@ -27,9 +27,9 @@ be about 80% without inefficiency.
 | `y` | **logarithm** of output | **logarithm** of cost |
 
 - One row is one observation, one column one variable.
-- `ParametricSFA` and `KernelSFA` need `X > 0` and take the logarithm
-  themselves. Do not pass logarithms. `NNFrontierSFA` and `BARTFrontierSFA` use
-  `X` as it is.
+- `ParametricSFA`, `CorrectedOLS` and `KernelSFA` need `X > 0` and take the
+  logarithm themselves. Do not pass logarithms. `NNFrontierSFA` and
+  `BARTFrontierSFA` use `X` as it is.
 - Missing values are not accepted. Drop or fill them first.
 - Nothing checks that `y` is a logarithm. Output in levels gives results without
   an error, and they are wrong.
@@ -159,7 +159,8 @@ The score is `exp(-E[u])`, with the expected `u` of the firm given its residual.
 Other programs can use another definition, for example `E[exp(-u)]`, see
 [the FAQ](faq.md#why-does-another-program-report-other-efficiencies).
 
-New observations work the same way, with `ParametricSFA` and `NNFrontierSFA`.
+New observations work the same way, with `ParametricSFA`, `CorrectedOLS` and
+`NNFrontierSFA`.
 
 ## Choose the frontier and the distribution
 
@@ -182,8 +183,8 @@ for frontier_name in ("cobb-douglas", "translog"):
 ```
 
 - Compare only fits with the same `y` and the same rows.
-- `KernelSFA` and `BARTFrontierSFA` report `nan`, because AIC and BIC are not
-  defined for them.
+- `CorrectedOLS`, `KernelSFA` and `BARTFrontierSFA` report `nan`, because AIC and
+  BIC are not defined for them.
 - `NNFrontierSFA` reports numbers that count every network weight. Do not compare
   them with those of `ParametricSFA`.
 - The truncated normal estimates one more parameter, `mu_`, which is imprecise in
@@ -268,6 +269,33 @@ assert truncated.mu_ / truncated.sigma_u_ < -9.9
 aic = {name: fit.summary().aic for name, fit in fits.items()}
 assert aic["exponential"] < aic["half-normal"] - 10
 ```
+
+## A baseline without an optimiser
+
+`CorrectedOLS` fits the same frontiers by least squares and then shifts the
+intercept. Use it to check a maximum likelihood fit, or to reproduce a study that
+used COLS or MOLS.
+
+```python
+from ml_sfa.models import CorrectedOLS
+
+likelihood = ParametricSFA().fit(X, y).efficiency(X, y)
+moments = CorrectedOLS().fit(X, y).efficiency(X, y)
+no_noise = CorrectedOLS(inefficiency=None).fit(X, y).efficiency(X, y)
+assert abs(moments.mean() - likelihood.mean()) < 0.05
+assert no_noise.mean() < likelihood.mean() - 0.1
+```
+
+- With a distribution, the shift is the mean inefficiency, estimated from the
+  moments of the residuals. The efficiencies are often close to those of maximum
+  likelihood. If they are not, look for outliers and compare the distributions.
+- With `inefficiency=None`, the best firm defines the frontier and there is no
+  noise. The efficiencies are then too low if the data have noise, and one outlier
+  changes all of them.
+- There are no standard errors, and AIC and BIC are `nan`.
+
+`fit` warns if the moments leave no inefficiency or no noise. See the
+[API reference](api.md#correctedols) for the names COLS and MOLS.
 
 ## Models with extras
 
@@ -391,7 +419,7 @@ print(table[["model", "dgp_seed", "rmse_te"]].round(3))
 
 | Model | Randomness |
 |---|---|
-| `ParametricSFA` | none; the same data give the same result |
+| `ParametricSFA`, `CorrectedOLS` | none; the same data give the same result |
 | `KernelSFA`, `NNFrontierSFA` | set `seed` |
 | `BARTFrontierSFA` | set `seed`; the result is the same in one environment, unless other threads use the NumPy global random generator during `fit` |
 

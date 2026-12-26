@@ -16,11 +16,11 @@ from sklearn.base import clone
 from sklearn.exceptions import DataConversionWarning
 
 from ml_sfa.data import simulate_sfa
-from ml_sfa.models import BaseSFAEstimator, KernelSFA, ParametricSFA
+from ml_sfa.models import BaseSFAEstimator, CorrectedOLS, KernelSFA, ParametricSFA
 from ml_sfa.models.base import same_outputs
 
 _METHODS = ("predict", "efficiency", "get_inefficiency", "get_noise")
-_MODELS = ("parametric", "kernel", "nn")
+_MODELS = ("parametric", "corrected", "kernel", "nn")
 _DATA = simulate_sfa(n_obs=40, n_inputs=2, sigma_u=0.3, seed=0)
 _FRAME = pd.DataFrame(_DATA.X, columns=["a", "b"])
 
@@ -28,6 +28,8 @@ _FRAME = pd.DataFrame(_DATA.X, columns=["a", "b"])
 def _make(name: str) -> BaseSFAEstimator:
     if name == "parametric":
         return ParametricSFA()
+    if name == "corrected":
+        return CorrectedOLS()
     if name == "kernel":
         return KernelSFA(seed=0)
     pytest.importorskip("torch")

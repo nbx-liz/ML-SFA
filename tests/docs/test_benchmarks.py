@@ -81,7 +81,10 @@ def test_failed_fit_is_counted(
     scenario.loc[row, "error"] = failed["error"]
     scenario.loc[row, "rmse_te"] = np.nan
     counts = {line[0]: line[-1] for line in script._summary(scenario)}
-    assert counts == {"Cobb-Douglas": "0", "Translog": "0", "Kernel": "0", "NN": "1"}
+    assert counts == {m: "1" if m == "NN" else "0" for m in script.MODELS}
+    # A model without noise has no estimate of sigma_u to count.
+    columns = {line[0]: line[-3:-1] for line in script._summary(scenario)}
+    assert columns["OLS + largest residual"] == ["-", "20 of 20"]
 
 
 @pytest.mark.parametrize("rest", ["", "translog,60,0.1", "\n"])
