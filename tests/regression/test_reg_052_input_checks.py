@@ -20,7 +20,7 @@ from ml_sfa.models import BaseSFAEstimator, CorrectedOLS, KernelSFA, ParametricS
 from ml_sfa.models.base import same_outputs
 
 _METHODS = ("predict", "efficiency", "get_inefficiency", "get_noise")
-_MODELS = ("parametric", "corrected", "kernel", "nn")
+_MODELS = ("parametric", "corrected", "kernel", "stoned", "nn")
 _DATA = simulate_sfa(n_obs=40, n_inputs=2, sigma_u=0.3, seed=0)
 _FRAME = pd.DataFrame(_DATA.X, columns=["a", "b"])
 
@@ -32,6 +32,11 @@ def _make(name: str) -> BaseSFAEstimator:
         return CorrectedOLS()
     if name == "kernel":
         return KernelSFA(seed=0)
+    if name == "stoned":
+        pytest.importorskip("clarabel")
+        from ml_sfa.models import StoNED
+
+        return StoNED()
     pytest.importorskip("torch")
     from ml_sfa.models import NNFrontierSFA
 

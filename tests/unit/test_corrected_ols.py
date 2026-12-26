@@ -12,7 +12,7 @@ from sklearn.utils.validation import check_is_fitted
 
 from ml_sfa.data import SFADataset, simulate_sfa
 from ml_sfa.evaluation import compare_models
-from ml_sfa.models import CorrectedOLS, ParametricSFA
+from ml_sfa.models import BaseSFAEstimator, CorrectedOLS, ParametricSFA
 from ml_sfa.models._moments import moment_estimates
 
 _DISTRIBUTIONS = ("half-normal", "exponential")
@@ -146,8 +146,13 @@ def test_too_much_skewness_gives_no_noise(inefficiency: str, cost: bool) -> None
     model = CorrectedOLS(inefficiency=inefficiency, cost=cost)
     with pytest.warns(UserWarning, match="found no noise"):
         model.fit(data.X, y)
+    # The total variance gives the scale, and the scale the mean inefficiency.
+    residuals = y - model.predict(data.X)
+    ratio = 1.0 - 2.0 / np.pi if inefficiency == "half-normal" else 1.0
+    mean = np.sqrt(2.0 / np.pi) if inefficiency == "half-normal" else 1.0
     assert model.sigma_v_ == 0.0
-    assert model.sigma_u_ > 0.0
+    assert model.sigma_u_ == pytest.approx(residuals.std() / np.sqrt(ratio))
+    assert abs(residuals.mean()) == pytest.approx(model.sigma_u_ * mean)
     efficiency = model.efficiency(data.X, y)
     assert np.all((efficiency > 0.0) & (efficiency <= 1.0))
     assert np.isnan(model.log_likelihood())
@@ -199,6 +204,31 @@ def test_too_few_rows_warn(inefficiency: str | None, n_params: int) -> None:
     with pytest.warns(UserWarning, match="more observations"):
         model.fit(data.X[:n_params], data.y[:n_params])
     assert model.summary().n_params == n_params
+
+
+@pytest.mark.parametrize("model", [ParametricSFA(), CorrectedOLS()], ids=repr)
+def test_warnings_name_the_line_of_the_caller(model: BaseSFAEstimator) -> None:
+    data = _data("half-normal", True)  # skewed in the wrong direction
+    with pytest.warns(UserWarning, match="more observations") as caught:
+        model.fit(data.X[:4], data.y[:4])
+    assert {warning.filename for warning in caught} == {__file__}
+    if isinstance(model, CorrectedOLS):
+        with pytest.warns(UserWarning, match="found no inefficiency") as caught:
+            model.fit(data.X, data.y)
+        assert {warning.filename for warning in caught} == {__file__}
+
+
+@pytest.mark.parametrize("inefficiency", _DISTRIBUTIONS)
+def test_likelihood_of_tiny_deviations(inefficiency: str) -> None:
+    """The density of c * eps is that of eps divided by c."""
+    rng = np.random.default_rng(0)
+    X = rng.uniform(1.0, 5.0, (200, 1))
+    y = rng.normal(0.0, 0.3, 200) - np.abs(rng.normal(0.0, 0.6, 200))
+    small = 1e-8
+    base = CorrectedOLS(inefficiency=inefficiency).fit(X, y).log_likelihood()
+    tiny = CorrectedOLS(inefficiency=inefficiency).fit(X, small * y).log_likelihood()
+    assert np.isfinite(base)
+    assert tiny == pytest.approx(base - 200 * np.log(small))
 
 
 def test_works_with_scikit_learn() -> None:

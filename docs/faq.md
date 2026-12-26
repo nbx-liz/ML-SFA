@@ -87,7 +87,8 @@ assert np.abs(right - wrong).mean() > 0.2
 ## Can I pass inputs that are already logarithms?
 
 Not to `ParametricSFA`, `CorrectedOLS` or `KernelSFA`. They take the logarithm
-themselves, so you would take it twice. Values of 1 or below then raise an
+themselves, so you would take it twice. `StoNED` assumes a shape in original
+units, which logarithms do not have. Values of 1 or below then raise an
 error; larger ones give a different model without one.
 
 ```python
@@ -102,7 +103,8 @@ assert not np.allclose(once.efficiency(X, y), twice.efficiency(np.log(X), y))
 ## What about zero or negative inputs?
 
 **Cause.** The logarithm of zero or of a negative number does not exist, so
-`ParametricSFA`, `CorrectedOLS` and `KernelSFA` reject them.
+`ParametricSFA`, `CorrectedOLS` and `KernelSFA` reject them. `StoNED` rejects them
+too.
 
 ```python
 with_zero = X.copy()
@@ -192,8 +194,8 @@ kernel = KernelSFA(seed=0).fit(X[:50], y[:50])
 kernel.predict(X[50:])
 ```
 
-**What to do.** Use `ParametricSFA`, `CorrectedOLS` or `NNFrontierSFA` for new
-observations, or refit with all observations.
+**What to do.** Use `ParametricSFA`, `CorrectedOLS`, `StoNED` or `NNFrontierSFA`
+for new observations, or refit with all observations.
 
 ## Why is BARTFrontierSFA slow, and why has it not converged?
 
@@ -240,7 +242,8 @@ assert default.sigma_v_ > 0.03 > weak.sigma_v_
 ## Why are AIC and BIC nan?
 
 **Cause.** `KernelSFA` and `BARTFrontierSFA` have no likelihood with a defined
-number of parameters, and `CorrectedOLS` does not maximise its likelihood.
+number of parameters, `StoNED` has no likelihood, and `CorrectedOLS` does not
+maximise its own.
 
 ```python
 summary = KernelSFA(seed=0).fit(X[:50], y[:50]).summary()

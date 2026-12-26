@@ -102,9 +102,14 @@ class CorrectedOLS(BaseSFAEstimator):
             return float("nan")
         if self.sigma_u_ == 0.0:
             return normal_log_likelihood(Z, y)
-        log_sigmas = np.log([self.sigma_v_, self.sigma_u_])
-        params = np.concatenate([self.coef_, log_sigmas])
-        return -_LOSSES[self._distribution](params, Z, y, self.cost)
+        # On standardised data, because the function limits very small scales.
+        epsilon = y - Z @ self.coef_
+        scale = float(np.hypot(self.sigma_v_, self.sigma_u_))
+        params = np.log([self.sigma_v_ / scale, self.sigma_u_ / scale])
+        loss = _LOSSES[self._distribution](
+            params, np.empty((len(y), 0)), epsilon / scale, self.cost
+        )
+        return -loss - len(y) * float(np.log(scale))
 
     # -- public interface ---------------------------------------------------
 

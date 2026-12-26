@@ -41,7 +41,7 @@ BASE_NOISE = (0.15, 0.30)
 # Both use a translog frontier, so the ratio shows the effect of the method.
 CORRECTED = {"OLS + moments": "half-normal", "OLS + largest residual": None}
 MODELS = ("Cobb-Douglas", "Translog", *CORRECTED, "Kernel", "NN")
-MODEL_ORDER = (*MODELS, "BART")
+MODEL_ORDER = (*MODELS, "StoNED", "BART")
 KEY = ("frontier", "n_obs", "sigma_v", "sigma_u", "seed", "model")
 FIELDS = (
     *KEY,
@@ -87,6 +87,14 @@ def full_grid(n_seeds: int = 20) -> list[Task]:
         for seed in range(n_seeds)
         for model in MODELS
     ]
+    # The time grows too quickly for 1000 observations.
+    tasks += [
+        Task(frontier, n, sigma_v, sigma_u, seed, "StoNED")
+        for frontier in FRONTIERS
+        for n, sigma_v, sigma_u in scenarios
+        if n < 1000
+        for seed in range(n_seeds)
+    ]
     tasks += [
         Task(frontier, 300, *BASE_NOISE, seed, "BART")
         for frontier in FRONTIERS
@@ -127,6 +135,10 @@ def make_model(name: str, seed: int) -> Any:
         from ml_sfa.models.nn_frontier import NNFrontierSFA
 
         return NNFrontierSFA(seed=seed)
+    if name == "StoNED":
+        from ml_sfa.models.stoned import StoNED
+
+        return StoNED()
     if name == "BART":
         from ml_sfa.models.bart_frontier import BARTFrontierSFA
 
@@ -204,7 +216,8 @@ def run(tasks: Iterable[Task], path: Path, jobs: int) -> None:
         }
     todo = [task for task in tasks if task not in done]
     # Slow fits first, so that no process is left with a long one at the end.
-    todo.sort(key=lambda t: (t.model != "BART", t.model != "NN", -t.n_obs))
+    slow = ("BART", "StoNED", "NN")
+    todo.sort(key=lambda t: (*(t.model != name for name in slow), -t.n_obs))
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", newline="") as file:
         writer = csv.DictWriter(file, FIELDS, lineterminator="\n")

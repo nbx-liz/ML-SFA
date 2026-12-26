@@ -75,7 +75,9 @@ def test_failed_fit_is_counted(
 
     data = script.load(script.CSV_PATH)
     scenario = data[
-        (data.frontier == "translog") & (data.n_obs == 100) & (data.model != "BART")
+        (data.frontier == "translog")
+        & (data.n_obs == 100)
+        & data.model.isin(script.MODELS)
     ].copy()
     row = scenario.index[scenario.model == "NN"][0]
     scenario.loc[row, "error"] = failed["error"]
