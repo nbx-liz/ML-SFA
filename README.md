@@ -20,7 +20,7 @@ one interface.
 Requires Python 3.11 or later.
 
 ```bash
-pip install ml-sfa          # ParametricSFA and KernelSFA
+pip install ml-sfa          # ParametricSFA, CorrectedOLS and KernelSFA
 pip install "ml-sfa[nn]"    # adds NNFrontierSFA (PyTorch)
 pip install "ml-sfa[bart]"  # adds BARTFrontierSFA (PyMC)
 ```
@@ -49,15 +49,16 @@ print(model.inefficiency_test())  # small p value: the data show inefficiency
 ```
 
 **Data format.** `X` holds the inputs in original units. It must be positive for
-`ParametricSFA` and `KernelSFA`, which take the logarithm themselves. `y` is the
-**logarithm** of output. With `cost=True`, `y` is the logarithm of cost, and `X`
-holds the output quantities and input prices.
+`ParametricSFA`, `CorrectedOLS` and `KernelSFA`, which take the logarithm
+themselves. `y` is the **logarithm** of output. With `cost=True`, `y` is the
+logarithm of cost, and `X` holds the output quantities and input prices.
 
 ## Models
 
 | Model | Frontier | Extra | Predicts for new data |
 |---|---|---|---|
 | `ParametricSFA` | Cobb-Douglas or translog, maximum likelihood | none | yes |
+| `CorrectedOLS` | Cobb-Douglas or translog, least squares with a shifted intercept (COLS, MOLS) | none | yes |
 | `KernelSFA` | local polynomial | none | no |
 | `NNFrontierSFA` | neural network | `nn` | yes |
 | `BARTFrontierSFA` | Bayesian additive regression trees, credible intervals | `bart` | no |
@@ -98,8 +99,10 @@ for result in results:
 - `BARTFrontierSFA` supports half-normal and exponential inefficiency. Its
   `credible_interval` is only available for the training data. A fit takes some
   minutes, and warns when the chains have not converged (see `max_rhat_`).
-- `KernelSFA` and `BARTFrontierSFA` report `nan` for AIC and BIC, because these
-  are not defined for them.
+- `CorrectedOLS` is a baseline. With `inefficiency=None` it has no noise, so one
+  outlier lowers the efficiency of all firms.
+- `CorrectedOLS`, `KernelSFA` and `BARTFrontierSFA` report `nan` for AIC and BIC,
+  because these are not defined for them.
 - Only `ParametricSFA` has standard errors. They are `nan`, with a warning, where
   the usual theory does not apply, for example when the noise vanishes.
 - There are no panel data models.

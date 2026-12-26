@@ -87,6 +87,10 @@ sklearn.base.BaseEstimator
     │   ├── frontier_type: "cobb-douglas" | "translog"
     │   └── inefficiency_dist: "half-normal" | "truncated-normal" | "exponential"
     │
+    ├── CorrectedOLS
+    │   ├── フロンティア: 最小二乗法 + 切片の補正 (COLS / MOLS)
+    │   └── 誤差分解: 残差のモーメント、または最大残差 (ノイズなし)
+    │
     ├── NNFrontierSFA
     │   ├── フロンティア: MLP / RBF ネットワーク
     │   └── 誤差分解: MLE (2段階) or 同時推定

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `CorrectedOLS`, least squares with a shifted intercept (COLS and MOLS), as a
+  simple baseline. It is part of the model comparison. (#76)
+
 ## [0.2.0] - 2026-12-26
 
 The numerical results of every model change, and wrong input now raises errors.

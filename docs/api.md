@@ -9,7 +9,7 @@ See also the [user guide](guide.md) and the [FAQ](faq.md).
 from ml_sfa import __version__
 from ml_sfa.data import SFADataset, simulate_sfa
 from ml_sfa.evaluation import compare_models, results_to_dataframe
-from ml_sfa.models import KernelSFA, ParametricSFA
+from ml_sfa.models import CorrectedOLS, KernelSFA, ParametricSFA
 
 print(__version__)
 ```
@@ -131,6 +131,72 @@ Warnings of `coef_table` and `inefficiency_test`:
 
 `fit` warns (`UserWarning`, `more observations`) if there are not more
 observations than parameters.
+
+### CorrectedOLS
+
+Least squares with a shifted intercept: a simple baseline without an optimiser.
+
+```python signature
+CorrectedOLS(
+    frontier="cobb-douglas",
+    inefficiency="half-normal",
+    *,
+    cost=False,
+)
+CorrectedOLS.fit(X, y)
+CorrectedOLS.predict(X)
+CorrectedOLS.efficiency(X, y)
+CorrectedOLS.get_inefficiency(X, y)
+CorrectedOLS.get_noise(X, y)
+CorrectedOLS.log_likelihood()
+CorrectedOLS.summary()
+```
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `frontier` | str | `"cobb-douglas"` | `"cobb-douglas"` or `"translog"` |
+| `inefficiency` | str or None | `"half-normal"` | `"half-normal"`, `"exponential"` or `None`, see below |
+| `cost` | bool | `False` | cost frontier instead of production frontier |
+
+| `inefficiency` | Shift of the intercept | Noise |
+|---|---|---|
+| a distribution | the mean inefficiency, from the second and third moments of the residuals | yes |
+| `None` | the largest residual; with `cost=True` the smallest | none: every distance to the frontier is inefficiency |
+
+Both variants are called COLS (corrected) or MOLS (modified ordinary least
+squares), but authors use the two names in opposite ways. Olson, Schmidt and
+Waldman (1980) call the first one COLS; Greene (2008) gives this name to the
+second one.
+
+Attributes after `fit`:
+
+| Attribute | Meaning |
+|---|---|
+| `coef_`, `coef_names_` | as for [`ParametricSFA`](#parametricsfa); all but the constant are those of least squares |
+| `sigma_v_` | standard deviation of the noise; 0 with `None` |
+| `sigma_u_` | scale of the inefficiency distribution; `nan` with `None` |
+| `log_likelihood_` | log-likelihood at these estimates. It is not the maximum. `nan` if `sigma_v_` is 0 |
+| `n_features_in_`, `is_fitted_` | number of inputs; `True` |
+| `feature_names_in_` | column names of a data frame |
+
+Methods:
+
+- `predict` returns the frontier for any positive inputs.
+- `efficiency` and `get_inefficiency` use the conditional mean of `u`, as
+  `ParametricSFA` does. If `sigma_v_` is 0, `u` is the distance to the frontier,
+  and 0 for observations beyond it.
+- `summary` reports `nan` for AIC and BIC, because the likelihood is not
+  maximised. With `None`, `inefficiency_dist` is `"none"`.
+
+Errors and warnings:
+
+| Kind | When |
+|---|---|
+| `ValueError` | unknown `frontier` or `inefficiency`, also `"truncated-normal"` (in `fit`); `X` of zero or below; in `fit`, NaN or infinity, or a wrong shape; data that do not fit those of `fit` ([conventions](#conventions)) |
+| warning `found no inefficiency` | the residuals are skewed in the wrong direction. `sigma_u_` is 0 and all efficiencies are 1 |
+| warning `found no noise` | the residuals are more skewed than the distribution allows, often from outliers. `sigma_v_` is 0 |
+| warning `fits the data exactly` | the output is computed from the inputs. All efficiencies are 1 |
+| warning `more observations` | there are not more observations than parameters |
 
 ### KernelSFA
 
