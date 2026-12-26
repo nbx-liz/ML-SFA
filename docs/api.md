@@ -287,7 +287,8 @@ StoNED.summary()
 
 The model first fits the average output by least squares under the shape
 constraints. The frontier is this function times a constant, which follows from
-the mean inefficiency.
+the mean inefficiency. Rows whose inputs all differ by less than 0.01% are
+treated as equal and get the same frontier value.
 
 Attributes after `fit`:
 

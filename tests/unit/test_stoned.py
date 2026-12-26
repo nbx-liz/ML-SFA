@@ -220,22 +220,62 @@ def test_one_input_with_constant_returns_is_a_mean(cost: bool) -> None:
         fitted = shape_constrained_regression(data.X, data.y, cost=cost, constant=True)
         logarithm = np.log(data.X[:, 0])
         expected = logarithm + np.mean(data.y - logarithm)
-        np.testing.assert_allclose(fitted, expected, atol=1e-5)
+        # Almost equal inputs share one value, up to 1e-4 from their own.
+        np.testing.assert_allclose(fitted, expected, atol=1.5e-4)
 
 
 @pytest.mark.parametrize(("cost", "returns"), _KINDS)
 def test_repeated_and_tied_inputs(cost: bool, returns: str) -> None:
     """Such data once stopped the solver (#79)."""
+    kind = {"cost": cost, "constant": returns == "constant"}
+    small = _data(cost, n_obs=14)
+    for X in (small.X[[*range(8), *range(6)]], np.maximum(np.round(small.X), 1.0)):
+        fitted = shape_constrained_regression(X, small.y, **kind)
+        expected = _sum_of_squares_by_scipy(X, small.y, **kind)
+        assert np.sum((small.y - fitted) ** 2) == pytest.approx(expected, rel=1e-5)
     for seed in range(10):
         rng = np.random.default_rng(seed)
         data = _data(cost)
         rows = rng.integers(0, 60, 60)  # as in a bootstrap
         tied = np.maximum(np.round(data.X), 1.0)
         for X, y in ((data.X[rows], data.y[rows]), (tied, data.y)):
-            fitted = shape_constrained_regression(
-                X, y, cost=cost, constant=returns == "constant"
-            )
+            fitted = shape_constrained_regression(X, y, **kind)
             assert np.all(np.isfinite(fitted))
+
+
+@pytest.mark.parametrize("jitter", [1e-7, 1e-6, 1e-5])
+@pytest.mark.parametrize(("cost", "returns"), _KINDS)
+def test_almost_equal_inputs_count_as_equal(
+    cost: bool, returns: str, jitter: float
+) -> None:
+    """Rounding of the inputs does not change the fit (#80)."""
+    kind = {"cost": cost, "constant": returns == "constant"}
+    rng = np.random.default_rng(1)
+    data = _data(cost)
+    X = np.vstack([data.X[:30], data.X[:30]])
+    expected = shape_constrained_regression(X, data.y, **kind)
+    moved = X * (1.0 + jitter * rng.uniform(-1.0, 1.0, X.shape))
+    fitted = shape_constrained_regression(moved, data.y, **kind)
+    np.testing.assert_allclose(fitted, expected, atol=1e-3)
+
+
+def test_different_small_inputs_stay_apart() -> None:
+    """Equal means a small relative difference, also next to much larger inputs."""
+    X = np.array([[1e-6], [2e-6], [1.0]])
+    y = np.log(X[:, 0])
+    fitted = shape_constrained_regression(X, y, cost=False, constant=True)
+    np.testing.assert_allclose(fitted, y, atol=1e-3)
+
+
+@pytest.mark.parametrize(("cost", "returns"), _KINDS)
+def test_extreme_noise_in_small_samples(cost: bool, returns: str) -> None:
+    """Such data need many steps (#80)."""
+    kind = {"cost": cost, "constant": returns == "constant"}
+    for seed in range(150):
+        rng = np.random.default_rng(seed)
+        X = rng.uniform(1.0, 10.0, (10, 2))
+        y = 0.8 * np.log(X).mean(axis=1) + rng.normal(0.0, 1.0, 10)
+        assert np.all(np.isfinite(shape_constrained_regression(X, y, **kind)))
 
 
 def test_repeated_rows_have_one_frontier() -> None:
