@@ -32,16 +32,20 @@ def _log_half_erfcx(a: torch.Tensor) -> torch.Tensor:
     The derivative that autograd uses for ``erfcx`` subtracts two nearly equal
     numbers when ``a`` is large, so the asymptotic series is used there.
     """
-    near = a.clamp(max=_ERFCX_SERIES_START)
+    # Each form gets an argument in its own range, so that the gradient of the
+    # unused one stays finite. The condition is that of the result: clamp() can
+    # have a gradient of 0 at its limit, depending on the PyTorch version.
+    is_far = a > _ERFCX_SERIES_START
+    near = torch.where(is_far, _ERFCX_SERIES_START, a)
     body = torch.log(0.5 * torch.special.erfcx(near / math.sqrt(2.0)))
-    far = a.clamp(min=_ERFCX_SERIES_START)
+    far = torch.where(is_far, a, _ERFCX_SERIES_START)
     r = far**-2
     tail = (
         -torch.log(far)
         - 0.5 * _LOG_2PI
         + torch.log1p(r * (-1.0 + r * (3.0 + r * (-15.0 + 105.0 * r))))
     )
-    return torch.where(a > _ERFCX_SERIES_START, tail, body)
+    return torch.where(is_far, tail, body)
 
 
 def _log_ndtr(x: torch.Tensor) -> torch.Tensor:
@@ -50,10 +54,11 @@ def _log_ndtr(x: torch.Tensor) -> torch.Tensor:
     The gradient of ``torch.special.log_ndtr`` is wrong there and can be infinite.
     For ``x < 0`` this uses ``log(Phi(x)) = -x^2 / 2 + log(erfcx(-x / sqrt(2)) / 2)``.
     """
-    negative = x.clamp(max=0.0)
+    is_negative = x < 0.0
+    negative = torch.where(is_negative, x, 0.0)
     lower = -0.5 * negative**2 + _log_half_erfcx(-negative)
-    upper = torch.special.log_ndtr(x.clamp(min=0.0))
-    return torch.where(x < 0.0, lower, upper)
+    upper = torch.special.log_ndtr(torch.where(is_negative, 0.0, x))
+    return torch.where(is_negative, lower, upper)
 
 
 def sfa_nll_half_normal(
@@ -134,14 +139,17 @@ def sfa_nll_exponential(
     a = eps_adj / sigma_v + sigma_v / sigma_u
     # Both forms are equal. The usual one (lower) loses its digits for small
     # sigma_u, where a is large; the one with erfcx for small sigma_v, where a
-    # is very negative. Clamping keeps the gradient of the unused form finite.
-    upper = _log_half_erfcx(a.clamp(min=0.0)) - eps_adj**2 / (2.0 * sigma_v**2)
+    # is very negative. As above, each gets an argument in its own range.
+    is_upper = a > 0.0
+    upper = _log_half_erfcx(torch.where(is_upper, a, 0.0)) - eps_adj**2 / (
+        2.0 * sigma_v**2
+    )
     lower = (
         sigma_v**2 / (2.0 * sigma_u**2)
         + eps_adj / sigma_u
-        + _log_ndtr(-a.clamp(max=0.0))
+        + _log_ndtr(-torch.where(is_upper, 0.0, a))
     )
-    ll = -n * torch.log(sigma_u) + torch.sum(torch.where(a > 0.0, upper, lower))
+    ll = -n * torch.log(sigma_u) + torch.sum(torch.where(is_upper, upper, lower))
     return -ll
 
 

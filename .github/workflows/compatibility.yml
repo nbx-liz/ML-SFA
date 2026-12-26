@@ -1,0 +1,98 @@
+name: Compatibility
+
+# ci.yml tests the locked versions on Linux. This workflow tests the other ends:
+# the lowest versions that pyproject.toml allows, the newest ones, and the other
+# operating systems.
+
+on:
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    - cron: "17 4 * * 1" # GitHub runs schedules from the default branch only
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OMP_NUM_THREADS: "1"
+
+jobs:
+  lowest:
+    name: lowest versions (${{ matrix.extra }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Only direct dependencies get their lowest version. The date keeps new
+    # releases of the others out; move it when a minimum version is newer.
+    env:
+      UV_EXCLUDE_NEWER: "2026-12-26T00:00:00Z"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - extra: core
+            install: "."
+            model: ParametricSFA
+          - extra: nn
+            install: ".[nn]"
+            model: NNFrontierSFA
+          - extra: bart
+            install: ".[bart]"
+            model: BARTFrontierSFA
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+      - run: uv venv --python 3.11
+      - run: uv pip install --resolution lowest-direct "${{ matrix.install }}" "pytest>=8.0"
+      - run: uv pip list
+      # Tests of an extra are skipped when it cannot be imported, so check that first.
+      - run: uv run --no-sync python -c "from ml_sfa.models import ${{ matrix.model }}"
+      - run: uv run --no-sync pytest -q
+
+  platforms:
+    name: core on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+      - run: uv python install 3.12
+      - run: uv sync --frozen --no-dev --python 3.12
+      - run: uv pip install "pytest>=8.0"
+      - run: uv run --no-sync python -c "from ml_sfa.models import KernelSFA, ParametricSFA"
+      - run: uv run --no-sync pytest -q
+
+  # A new release of a dependency can break this at any time, so ordinary pull
+  # requests to develop do not run it. Name a branch ci/... to test it there.
+  newest:
+    name: newest versions
+    if: >-
+      github.event_name != 'pull_request' || github.base_ref == 'main'
+      || startsWith(github.head_ref, 'ci/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+      - run: uv venv --python 3.13
+      - run: uv pip install --upgrade ".[nn,bart]" "pytest>=8.0" nbclient nbformat ipykernel
+      - run: uv pip list
+      - run: uv run --no-sync python -c "from ml_sfa.models import BARTFrontierSFA, NNFrontierSFA"
+      - run: uv run --no-sync python -c "import ipykernel, nbclient, nbformat"
+      - run: uv run --no-sync pytest -q

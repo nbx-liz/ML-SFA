@@ -24,6 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "License :: OSI Approved :: MIT License",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Scientific/Engineering :: Mathematics",
@@ -46,7 +47,7 @@ Changelog = "https://github.com/nbx-liz/ML-SFA/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 nn = ["torch>=2.2"]
-bart = ["pymc>=5.10", "pymc-bart>=0.6"]
+bart = ["pymc>=5.24", "pymc-bart>=0.10"]
 
 [dependency-groups]
 dev = [
@@ -63,8 +64,8 @@ dev = [
     "nbclient>=0.10",
     "nbformat>=5.10",
     "torch>=2.2",
-    "pymc>=5.10",
-    "pymc-bart>=0.6",
+    "pymc>=5.24",
+    "pymc-bart>=0.10",
 ]
 
 [tool.hatch.version]
@@ -104,6 +105,7 @@ ignore_missing_imports = true
 
 [tool.coverage.run]
 source = ["ml_sfa"]
+branch = true
 omit = ["src/ml_sfa/_version.py"]
 
 [tool.coverage.report]
