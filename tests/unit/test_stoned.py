@@ -243,6 +243,25 @@ def test_repeated_and_tied_inputs(cost: bool, returns: str) -> None:
             assert np.all(np.isfinite(fitted))
 
 
+@pytest.mark.parametrize("jitter", [1e-9, 1e-7, 3e-5, 1e-4])
+@pytest.mark.parametrize("cost", [False, True])
+def test_almost_equal_inputs_have_one_frontier(cost: bool, jitter: float) -> None:
+    """A row has the same frontier alone and with all other rows (#80)."""
+    for seed in range(12):
+        rng = np.random.default_rng(seed)
+        X = np.repeat(rng.uniform(1.0, 10.0, (15, 2)), 4, axis=0)
+        X *= np.exp(rng.normal(0.0, jitter, X.shape))
+        u = np.abs(rng.normal(0.0, 0.3, 60))
+        y = 0.8 * np.log(X).mean(axis=1) + rng.normal(0.0, 0.15, 60)
+        y += u if cost else -u
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # some samples have a wrong skewness
+            model = StoNED(cost=cost).fit(X, y)
+        expected = model.predict(X)
+        np.testing.assert_array_equal(model.predict(X[:59]), expected[:59])
+        np.testing.assert_array_equal(model.predict(X[::-1]), expected[::-1])
+
+
 @pytest.mark.parametrize("jitter", [1e-9, 1e-7, 3e-6, 3e-5, 1e-4])
 @pytest.mark.parametrize("cost", [False, True])
 def test_training_rows_keep_their_values(
