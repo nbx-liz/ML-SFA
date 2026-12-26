@@ -87,6 +87,14 @@ sklearn.base.BaseEstimator
     │   ├── frontier_type: "cobb-douglas" | "translog"
     │   └── inefficiency_dist: "half-normal" | "truncated-normal" | "exponential"
     │
+    ├── CorrectedOLS
+    │   ├── フロンティア: 最小二乗法 + 切片の補正 (COLS / MOLS)
+    │   └── 誤差分解: 残差のモーメント、または最大残差 (ノイズなし)
+    │
+    ├── StoNED
+    │   ├── フロンティア: 形状制約付き最小二乗法 (単調増加、生産は凹・費用は凸)
+    │   └── 誤差分解: 残差のモーメント、または疑似尤度
+    │
     ├── NNFrontierSFA
     │   ├── フロンティア: MLP / RBF ネットワーク
     │   └── 誤差分解: MLE (2段階) or 同時推定
@@ -193,8 +201,13 @@ ln L = const - N ln σ + Σ[ ln Φ(-ε_i λ/σ) - ε_i²/(2σ²) ]
 class InefficiencyDistribution(Protocol):
     def log_pdf(self, u: NDArray) -> NDArray: ...
     def cdf(self, u: NDArray) -> NDArray: ...
-    def conditional_mean(self, epsilon: NDArray, sigma_v: float, sigma_u: float) -> NDArray: ...
-    def conditional_mode(self, epsilon: NDArray, sigma_v: float, sigma_u: float) -> NDArray: ...
+    def conditional_mean(
+        self, epsilon: NDArray, sigma_v: float, sigma_u: float
+    ) -> NDArray: ...
+    def conditional_mode(
+        self, epsilon: NDArray, sigma_v: float, sigma_u: float
+    ) -> NDArray: ...
+
 
 # 実装: HalfNormal, TruncatedNormal, Exponential
 ```
@@ -204,6 +217,7 @@ class InefficiencyDistribution(Protocol):
 ```python
 class MonotonicityConstraint:
     """∂f/∂x_j ≥ 0 を強制（生産関数の単調増加性）"""
+
 
 class ConcavityConstraint:
     """∂²f/∂x_j² ≤ 0 を強制（限界生産力逓減）"""
@@ -311,8 +325,15 @@ from ml_sfa.models import ParametricSFA, NNFrontierSFA
 from ml_sfa.data import simulate_sfa
 
 # シミュレーションデータ
-data = simulate_sfa(n_obs=500, n_inputs=3, frontier_type="cobb-douglas",
-                    inefficiency_dist="half-normal", sigma_v=0.1, sigma_u=0.2, seed=42)
+data = simulate_sfa(
+    n_obs=500,
+    n_inputs=3,
+    frontier_type="cobb-douglas",
+    inefficiency_dist="half-normal",
+    sigma_v=0.1,
+    sigma_u=0.2,
+    seed=42,
+)
 
 # 伝統的SFA
 model_param = ParametricSFA(frontier="cobb-douglas", inefficiency="half-normal")
@@ -320,16 +341,20 @@ model_param.fit(data.X, data.y)
 te_param = model_param.efficiency(data.X, data.y)
 
 # NN-SFA
-model_nn = NNFrontierSFA(hidden_layers=[64, 32], monotonic=True,
-                          inefficiency="half-normal", epochs=200)
+model_nn = NNFrontierSFA(
+    hidden_layers=[64, 32], monotonic=True, inefficiency="half-normal", epochs=200
+)
 model_nn.fit(data.X, data.y)
 te_nn = model_nn.efficiency(data.X, data.y)
 
 # モデル比較
 from ml_sfa.evaluation import compare_models
+
 results = compare_models(
     models={"Parametric": model_param, "NN": model_nn},
-    X=data.X, y=data.y, true_te=data.te,
+    X=data.X,
+    y=data.y,
+    true_te=data.te,
 )
 print(results.summary())
 ```

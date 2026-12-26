@@ -9,7 +9,7 @@ See also the [user guide](guide.md) and the [FAQ](faq.md).
 from ml_sfa import __version__
 from ml_sfa.data import SFADataset, simulate_sfa
 from ml_sfa.evaluation import compare_models, results_to_dataframe
-from ml_sfa.models import KernelSFA, ParametricSFA
+from ml_sfa.models import CorrectedOLS, KernelSFA, ParametricSFA
 
 print(__version__)
 ```
@@ -47,8 +47,9 @@ not for polars.
 
 ## ml_sfa.models
 
-`NNFrontierSFA` needs `pip install "ml-sfa[nn]"` and `BARTFrontierSFA` needs
-`pip install "ml-sfa[bart]"`. Their modules are imported only when you ask for
+Three models need an extra: `StoNED` (`pip install "ml-sfa[stoned]"`),
+`NNFrontierSFA` (`pip install "ml-sfa[nn]"`) and `BARTFrontierSFA`
+(`pip install "ml-sfa[bart]"`). Their modules are imported only when you ask for
 the name.
 
 ### ParametricSFA
@@ -132,6 +133,72 @@ Warnings of `coef_table` and `inefficiency_test`:
 `fit` warns (`UserWarning`, `more observations`) if there are not more
 observations than parameters.
 
+### CorrectedOLS
+
+Least squares with a shifted intercept: a simple baseline without an optimiser.
+
+```python signature
+CorrectedOLS(
+    frontier="cobb-douglas",
+    inefficiency="half-normal",
+    *,
+    cost=False,
+)
+CorrectedOLS.fit(X, y)
+CorrectedOLS.predict(X)
+CorrectedOLS.efficiency(X, y)
+CorrectedOLS.get_inefficiency(X, y)
+CorrectedOLS.get_noise(X, y)
+CorrectedOLS.log_likelihood()
+CorrectedOLS.summary()
+```
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `frontier` | str | `"cobb-douglas"` | `"cobb-douglas"` or `"translog"` |
+| `inefficiency` | str or None | `"half-normal"` | `"half-normal"`, `"exponential"` or `None`, see below |
+| `cost` | bool | `False` | cost frontier instead of production frontier |
+
+| `inefficiency` | Shift of the intercept | Noise |
+|---|---|---|
+| a distribution | the mean inefficiency, from the second and third moments of the residuals | yes |
+| `None` | the largest residual; with `cost=True` the smallest | none: every distance to the frontier is inefficiency |
+
+Both variants are called COLS (corrected) or MOLS (modified ordinary least
+squares), but authors use the two names in opposite ways. Olson, Schmidt and
+Waldman (1980) call the first one COLS; Greene (2008) gives this name to the
+second one.
+
+Attributes after `fit`:
+
+| Attribute | Meaning |
+|---|---|
+| `coef_`, `coef_names_` | as for [`ParametricSFA`](#parametricsfa); all but the constant are those of least squares |
+| `sigma_v_` | standard deviation of the noise; 0 with `None` |
+| `sigma_u_` | scale of the inefficiency distribution; `nan` with `None` |
+| `log_likelihood_` | log-likelihood at these estimates. It is not the maximum. `nan` if `sigma_v_` is 0 |
+| `n_features_in_`, `is_fitted_` | number of inputs; `True` |
+| `feature_names_in_` | column names of a data frame |
+
+Methods:
+
+- `predict` returns the frontier for any positive inputs.
+- `efficiency` and `get_inefficiency` use the conditional mean of `u`, as
+  `ParametricSFA` does. If `sigma_v_` is 0, `u` is the distance to the frontier,
+  and 0 for observations beyond it.
+- `summary` reports `nan` for AIC and BIC, because the likelihood is not
+  maximised. With `None`, `inefficiency_dist` is `"none"`.
+
+Errors and warnings:
+
+| Kind | When |
+|---|---|
+| `ValueError` | unknown `frontier` or `inefficiency`, also `"truncated-normal"` (in `fit`); `X` of zero or below; in `fit`, NaN or infinity, or a wrong shape; data that do not fit those of `fit` ([conventions](#conventions)) |
+| warning `found no inefficiency` | the residuals are skewed in the wrong direction. `sigma_u_` is 0 and all efficiencies are 1 |
+| warning `found no noise` | the residuals are more skewed than the distribution allows, often from outliers. `sigma_v_` is 0 |
+| warning `fits the data exactly` | with a distribution: the output is computed from the inputs. All efficiencies are 1 |
+| warning `more observations` | there are not more observations than parameters |
+
 ### KernelSFA
 
 Local Cobb-Douglas frontier: one kernel-weighted likelihood per observation, on
@@ -186,6 +253,87 @@ Errors:
 |---|---|
 | `ValueError` | unsupported `inefficiency`, `kernel` or `bandwidth` (in `fit`); `X` of zero or below; in `fit`, NaN or infinity, or a wrong shape; data that do not fit those of `fit` ([conventions](#conventions)) |
 | `NotImplementedError` | `X` other than the training inputs |
+
+### StoNED
+
+Stochastic nonparametric envelopment of data (Kuosmanen and Kortelainen, 2012): a
+frontier with a shape instead of a functional form. For output it is increasing
+and concave in the inputs, for cost increasing and convex. Inefficiency is
+half-normal. Needs the `stoned` extra.
+
+```python signature
+StoNED(
+    *,
+    cost=False,
+    returns_to_scale="variable",
+    method="moments",
+)
+StoNED.fit(X, y)
+StoNED.predict(X)
+StoNED.efficiency(X, y)
+StoNED.get_inefficiency(X, y)
+StoNED.get_noise(X, y)
+StoNED.log_likelihood()
+StoNED.summary()
+```
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `cost` | bool | `False` | cost frontier; `X` then holds the outputs |
+| `returns_to_scale` | str | `"variable"` | `"variable"` or `"constant"`. With constant returns, twice the inputs give twice the output |
+| `method` | str | `"moments"` | how noise and inefficiency are separated: by the `"moments"` of the residuals, as in [`CorrectedOLS`](#correctedols), or by `"quasi-likelihood"` (Fan, Li and Weersink, 1996) |
+
+`X` must be strictly positive. Do not take the logarithm.
+
+The model first fits the average output by least squares under the shape
+constraints. The frontier is this function times a constant, which follows from
+the mean inefficiency. Rows with equal inputs have the same frontier value.
+
+Almost equal inputs, with differences of about 0.1% or less, need care. The
+constraints allow the frontier to jump between them, mostly at the edge of the
+data. There, `predict` is less accurate for inputs that are not in the training
+data. With differences of about 0.01% or less, or if all inputs span only 0.1%,
+the fit still has the required shape but can miss the least squares optimum, and
+in rare cases the solver finds no solution. Rounding almost equal inputs to the
+same value avoids these problems.
+
+Attributes after `fit`:
+
+| Attribute | Meaning |
+|---|---|
+| `sigma_v_` | standard deviation of the noise |
+| `sigma_u_` | scale of the half-normal inefficiency |
+| `n_features_in_`, `is_fitted_` | number of inputs; `True` |
+| `feature_names_in_` | column names of a data frame |
+
+Methods:
+
+- `predict` returns the frontier for any inputs where it is defined. Between the
+  training data it is not unique; this is the smallest one that fits the
+  estimates, and the largest one for cost. With variable returns, it does not
+  exist if an input is below those of all combinations of the training data (for
+  cost: an output above them). The result is then `nan`, with a warning.
+  Rows of the training data get their fitted values if their inputs agree to
+  within a relative difference of 1e-7, as after a conversion to `float32`. If you
+  round inputs more, for example in a file, rows at the edge of the data can get
+  `nan`. Round them before `fit` instead.
+- `efficiency` and `get_inefficiency` use the conditional mean of `u`, as
+  `ParametricSFA` does, and are `nan` where `predict` is.
+- `log_likelihood` and, in `summary`, AIC and BIC are `nan`. `n_params` counts the
+  coefficients of one hyperplane per observation; most of them are not free.
+
+Errors and warnings:
+
+| Kind | When |
+|---|---|
+| `ImportError` | the extra is not installed |
+| `ValueError` | unknown `returns_to_scale` or `method` (in `fit`); `X` of zero or below; in `fit`, NaN or infinity, or a wrong shape; data that do not fit those of `fit` ([conventions](#conventions)) |
+| `RuntimeError` | the solver finds no solution |
+| warning `can take minutes or hours` | more than 500 observations, see the [fit times](benchmarks.md#fit-time) |
+| warning `found no inefficiency` | the residuals are skewed in the wrong direction. `sigma_u_` is 0 and all efficiencies are 1 |
+| warning `found no noise` | only with `"moments"`: the residuals are more skewed than the distribution allows. `sigma_v_` is 0 |
+| warning `fits the data exactly` | the output is computed from the inputs. All efficiencies are 1 |
+| warning `not defined for` | `predict` returned `nan` for some rows |
 
 ### NNFrontierSFA
 

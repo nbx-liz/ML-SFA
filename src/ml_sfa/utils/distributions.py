@@ -322,7 +322,7 @@ class TruncatedNormal:
         """
         sigma_sq = sigma_v**2 + sigma_u**2
         mu_star = (-epsilon * sigma_u**2 + self.mu * sigma_v**2) / sigma_sq
-        return np.maximum(0.0, mu_star)  # type: ignore[no-any-return]
+        return np.maximum(0.0, mu_star)
 
 
 # ---------------------------------------------------------------------------

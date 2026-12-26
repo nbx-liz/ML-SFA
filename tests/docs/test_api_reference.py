@@ -16,7 +16,11 @@ NAMES = {
     for module in MODULES
     for name in importlib.import_module(module).__all__
 }
-NEEDS = {"NNFrontierSFA": ("torch",), "BARTFrontierSFA": ("pymc", "pymc_bart")}
+NEEDS = {
+    "NNFrontierSFA": ("torch",),
+    "BARTFrontierSFA": ("pymc", "pymc_bart"),
+    "StoNED": ("clarabel",),
+}
 
 
 def _get(name: str) -> object:

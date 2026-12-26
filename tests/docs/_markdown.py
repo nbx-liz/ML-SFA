@@ -18,7 +18,11 @@ GITHUB = "https://github.com/nbx-liz/ML-SFA/blob/main/"
 # Fence info strings. Anything else is an error, so that no block is skipped
 # without notice.
 RUN = "python"
-EXTRAS = {"python torch": ("torch",), "python pymc": ("pymc", "pymc_bart")}
+EXTRAS = {
+    "python torch": ("torch",),
+    "python pymc": ("pymc", "pymc_bart"),
+    "python clarabel": ("clarabel",),
+}
 RAISES = re.compile(r"python raises ([A-Za-z]+Error)")
 # Blocks that are shown but not run, and the only page that may have them.
 NOT_RUN = {"python signature": "api.md", "python old": "migration.md"}
@@ -29,7 +33,7 @@ _FENCE = re.compile(r"^ *(`{3,}|~{3,})(.*)$")
 _OTHER_LINKS = re.compile(
     r"\]\([^)\s]+\s[^)]*\)|\]\[[^\]]*\]|^ *\[[^\]]+\]:.*$|<a\s[^>]*>", re.M
 )
-_NEEDS_EXTRAS = re.compile(r"NNFrontierSFA|BARTFrontierSFA|\btorch\b|\bpymc")
+_NEEDS_EXTRAS = re.compile(r"NNFrontierSFA|BARTFrontierSFA|StoNED|\btorch\b|\bpymc")
 
 
 @dataclass(frozen=True)

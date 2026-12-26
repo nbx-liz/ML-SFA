@@ -27,9 +27,9 @@ be about 80% without inefficiency.
 | `y` | **logarithm** of output | **logarithm** of cost |
 
 - One row is one observation, one column one variable.
-- `ParametricSFA` and `KernelSFA` need `X > 0` and take the logarithm
-  themselves. Do not pass logarithms. `NNFrontierSFA` and `BARTFrontierSFA` use
-  `X` as it is.
+- `ParametricSFA`, `CorrectedOLS` and `KernelSFA` need `X > 0` and take the
+  logarithm themselves. `StoNED` needs `X > 0` too. Do not pass logarithms. `NNFrontierSFA` and
+  `BARTFrontierSFA` use `X` as it is.
 - Missing values are not accepted. Drop or fill them first.
 - Nothing checks that `y` is a logarithm. Output in levels gives results without
   an error, and they are wrong.
@@ -159,7 +159,8 @@ The score is `exp(-E[u])`, with the expected `u` of the firm given its residual.
 Other programs can use another definition, for example `E[exp(-u)]`, see
 [the FAQ](faq.md#why-does-another-program-report-other-efficiencies).
 
-New observations work the same way, with `ParametricSFA` and `NNFrontierSFA`.
+New observations work the same way, with `ParametricSFA`, `CorrectedOLS`,
+`StoNED` and `NNFrontierSFA`.
 
 ## Choose the frontier and the distribution
 
@@ -175,13 +176,15 @@ for frontier_name in ("cobb-douglas", "translog"):
     for distribution in ("half-normal", "exponential", "truncated-normal"):
         fit = ParametricSFA(frontier=frontier_name, inefficiency=distribution)
         result = fit.fit(X, y).summary()
-        print(f"{frontier_name:13s} {distribution:16s} "
-              f"AIC {result.aic:7.1f}  BIC {result.bic:7.1f}")
+        print(
+            f"{frontier_name:13s} {distribution:16s} "
+            f"AIC {result.aic:7.1f}  BIC {result.bic:7.1f}"
+        )
 ```
 
 - Compare only fits with the same `y` and the same rows.
-- `KernelSFA` and `BARTFrontierSFA` report `nan`, because AIC and BIC are not
-  defined for them.
+- `CorrectedOLS`, `KernelSFA`, `StoNED` and `BARTFrontierSFA` report `nan`,
+  because AIC and BIC are not defined for them.
 - `NNFrontierSFA` reports numbers that count every network weight. Do not compare
   them with those of `ParametricSFA`.
 - The truncated normal estimates one more parameter, `mu_`, which is imprecise in
@@ -202,7 +205,10 @@ output = rng.uniform(1, 10, n)
 wage = rng.uniform(1, 3, n)
 rent = rng.uniform(1, 3, n)
 log_cost = (
-    1.0 + 0.9 * np.log(output) + 0.6 * np.log(wage) + 0.4 * np.log(rent)
+    1.0
+    + 0.9 * np.log(output)
+    + 0.6 * np.log(wage)
+    + 0.4 * np.log(rent)
     + rng.normal(0, 0.1, n)  # noise
     + np.abs(rng.normal(0, 0.3, n))  # inefficiency raises cost
 )
@@ -247,8 +253,12 @@ not decide, and you should report both.
 
 ```python
 skewed = simulate_sfa(
-    n_obs=300, n_inputs=2, inefficiency_dist="exponential",
-    sigma_v=0.1, sigma_u=0.3, seed=0,
+    n_obs=300,
+    n_inputs=2,
+    inefficiency_dist="exponential",
+    sigma_v=0.1,
+    sigma_u=0.3,
+    seed=0,
 )
 fits = {
     name: ParametricSFA(inefficiency=name).fit(skewed.X, skewed.y)
@@ -260,11 +270,39 @@ aic = {name: fit.summary().aic for name, fit in fits.items()}
 assert aic["exponential"] < aic["half-normal"] - 10
 ```
 
+## A baseline without an optimiser
+
+`CorrectedOLS` fits the same frontiers by least squares and then shifts the
+intercept. Use it to check a maximum likelihood fit, or to reproduce a study that
+used COLS or MOLS.
+
+```python
+from ml_sfa.models import CorrectedOLS
+
+likelihood = ParametricSFA().fit(X, y).efficiency(X, y)
+moments = CorrectedOLS().fit(X, y).efficiency(X, y)
+no_noise = CorrectedOLS(inefficiency=None).fit(X, y).efficiency(X, y)
+assert abs(moments.mean() - likelihood.mean()) < 0.05
+assert no_noise.mean() < likelihood.mean() - 0.1
+```
+
+- With a distribution, the shift is the mean inefficiency, estimated from the
+  moments of the residuals. The efficiencies are often close to those of maximum
+  likelihood. If they are not, look for outliers and compare the distributions.
+- With `inefficiency=None`, the best firm defines the frontier and there is no
+  noise. The efficiencies are then too low if the data have noise, and one outlier
+  changes all of them.
+- There are no standard errors, and AIC and BIC are `nan`.
+
+`fit` warns if the moments leave no inefficiency or no noise. See the
+[API reference](api.md#correctedols) for the names COLS and MOLS.
+
 ## Models with extras
 
 | Model | Frontier | Predicts new data | Extra |
 |---|---|---|---|
 | `KernelSFA` | local Cobb-Douglas | no | none |
+| `StoNED` | increasing and concave, no functional form | yes, inside the range of the training data | `pip install "ml-sfa[stoned]"` |
 | `NNFrontierSFA` | neural network | yes | `pip install "ml-sfa[nn]"` |
 | `BARTFrontierSFA` | sum of trees, with credible intervals | no | `pip install "ml-sfa[bart]"` |
 
@@ -286,6 +324,41 @@ print(kernel.efficiency(X_part, y_part)[:5].round(3))
 ```python raises NotImplementedError
 kernel.predict(X_part * 1.1)  # new inputs
 ```
+
+### StoNED
+
+Needs the `stoned` extra. Use it if you can defend the shape of the frontier, but
+not a formula: more input never reduces output, and each further unit adds less.
+
+```python clarabel
+import warnings
+
+import numpy as np
+
+from ml_sfa.data import simulate_sfa
+from ml_sfa.models import StoNED
+
+data = simulate_sfa(n_obs=100, n_inputs=2, sigma_v=0.15, sigma_u=0.3, seed=0)
+model = StoNED().fit(data.X, data.y)
+print(model.sigma_v_, model.sigma_u_)
+print(model.efficiency(data.X, data.y)[:5].round(3))
+
+# With constant returns to scale, twice the inputs give twice the output.
+constant = StoNED(returns_to_scale="constant").fit(data.X, data.y)
+gain = constant.predict(2.0 * data.X) - constant.predict(data.X)
+np.testing.assert_allclose(np.exp(gain), 2.0, rtol=1e-4)
+
+# No combination of the data has as little input as this one.
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    outside = model.predict(data.X.min(axis=0, keepdims=True) / 2.0)
+assert np.isnan(outside).all()
+assert "not defined for 1 of 1 rows" in str(caught[0].message)
+```
+
+It has the same warnings as `CorrectedOLS` when the residuals leave no
+inefficiency or no noise. Above 500 observations it warns that the fit takes long:
+a fit with 1000 observations took 3 to 5 minutes.
 
 ### NNFrontierSFA
 
@@ -349,8 +422,12 @@ recovers it. Choose a sample size, noise and inefficiency that resemble your dat
 from ml_sfa.evaluation import compare_models, results_to_dataframe
 
 data = simulate_sfa(
-    n_obs=300, n_inputs=2, frontier_type="translog",
-    sigma_v=0.15, sigma_u=0.3, seed=0,
+    n_obs=300,
+    n_inputs=2,
+    frontier_type="translog",
+    sigma_v=0.15,
+    sigma_u=0.3,
+    seed=0,
 )
 results = compare_models(
     {
@@ -378,7 +455,7 @@ print(table[["model", "dgp_seed", "rmse_te"]].round(3))
 
 | Model | Randomness |
 |---|---|
-| `ParametricSFA` | none; the same data give the same result |
+| `ParametricSFA`, `CorrectedOLS`, `StoNED` | none; the same data give the same result |
 | `KernelSFA`, `NNFrontierSFA` | set `seed` |
 | `BARTFrontierSFA` | set `seed`; the result is the same in one environment, unless other threads use the NumPy global random generator during `fit` |
 

@@ -109,6 +109,30 @@ def build_design_matrix(X: FloatArray, frontier_type: FrontierType) -> FloatArra
 
 
 # ---------------------------------------------------------------------------
+# Checks shared with CorrectedOLS
+# ---------------------------------------------------------------------------
+
+
+def check_frontier(frontier: object) -> None:
+    """Raise ``ValueError`` for an unknown frontier."""
+    if not (isinstance(frontier, str) and frontier in _FRONTIERS):
+        allowed = " or ".join(map(repr, _FRONTIERS))
+        msg = f"frontier must be {allowed}, got {frontier!r}."
+        raise ValueError(msg)
+
+
+def warn_if_few_observations(n_obs: int, n_params: int) -> None:
+    """Warn the caller of ``fit`` if the parameters explain all observations."""
+    if n_obs <= n_params:
+        msg = (
+            f"The model has {n_params} parameters but only {n_obs} observations, "
+            "so the estimates and efficiencies are not meaningful. Use more "
+            "observations than parameters, or a simpler model."
+        )
+        warnings.warn(msg, UserWarning, stacklevel=3)
+
+
+# ---------------------------------------------------------------------------
 # Negative log-likelihood functions (one per distribution family)
 # ---------------------------------------------------------------------------
 
@@ -587,21 +611,11 @@ class ParametricSFA(BaseSFAEstimator):
         UserWarning
             If there are not more observations than parameters.
         """
-        if not (isinstance(self.frontier, str) and self.frontier in _FRONTIERS):
-            allowed = " or ".join(map(repr, _FRONTIERS))
-            msg = f"frontier must be {allowed}, got {self.frontier!r}."
-            raise ValueError(msg)
+        check_frontier(self.frontier)
         X_val, y_val = self._validate_data(X, y)
         Z = build_design_matrix(X_val, self.frontier)
         n_obs = X_val.shape[0]
-        n_params = self._n_params(Z.shape[1])
-        if n_obs <= n_params:
-            msg = (
-                f"The model has {n_params} parameters but only {n_obs} observations, "
-                "so the estimates and efficiencies are not meaningful. Use more "
-                "observations than parameters, or a simpler model."
-            )
-            warnings.warn(msg, UserWarning, stacklevel=2)
+        warn_if_few_observations(n_obs, self._n_params(Z.shape[1]))
 
         params, self.log_likelihood_ = self._estimate(Z, y_val)
         k = Z.shape[1]

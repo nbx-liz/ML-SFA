@@ -86,9 +86,10 @@ assert np.abs(right - wrong).mean() > 0.2
 
 ## Can I pass inputs that are already logarithms?
 
-Not to `ParametricSFA` or `KernelSFA`. They take the logarithm themselves, so you
-would take it twice. Values of 1 or below then raise an error; larger ones give a
-different model without one.
+Not to `ParametricSFA`, `CorrectedOLS` or `KernelSFA`. They take the logarithm
+themselves, so you would take it twice. `StoNED` assumes a shape in original
+units, which logarithms do not have. Values of 1 or below then raise an
+error; larger ones give a different model without one.
 
 ```python
 once = ParametricSFA().fit(X, y)
@@ -102,7 +103,8 @@ assert not np.allclose(once.efficiency(X, y), twice.efficiency(np.log(X), y))
 ## What about zero or negative inputs?
 
 **Cause.** The logarithm of zero or of a negative number does not exist, so
-`ParametricSFA` and `KernelSFA` reject them.
+`ParametricSFA`, `CorrectedOLS` and `KernelSFA` reject them. `StoNED` rejects them
+too.
 
 ```python
 with_zero = X.copy()
@@ -150,7 +152,7 @@ model = ParametricSFA().fit(exact.X, exact.y)
 assert "sigma_v is almost zero" in messages(model.coef_table)
 ```
 
-`KernelSFA`, `NNFrontierSFA` and `BARTFrontierSFA` have no standard errors.
+The other models have no standard errors.
 
 ## What does "not at a clear maximum" mean?
 
@@ -192,8 +194,8 @@ kernel = KernelSFA(seed=0).fit(X[:50], y[:50])
 kernel.predict(X[50:])
 ```
 
-**What to do.** Use `ParametricSFA` or `NNFrontierSFA` for new observations, or
-refit with all observations.
+**What to do.** Use `ParametricSFA`, `CorrectedOLS`, `StoNED` or `NNFrontierSFA`
+for new observations, or refit with all observations.
 
 ## Why is BARTFrontierSFA slow, and why has it not converged?
 
@@ -240,7 +242,8 @@ assert default.sigma_v_ > 0.03 > weak.sigma_v_
 ## Why are AIC and BIC nan?
 
 **Cause.** `KernelSFA` and `BARTFrontierSFA` have no likelihood with a defined
-number of parameters.
+number of parameters, `StoNED` has no likelihood, and `CorrectedOLS` does not
+maximise its own.
 
 ```python
 summary = KernelSFA(seed=0).fit(X[:50], y[:50]).summary()
@@ -252,8 +255,8 @@ assert np.isnan(summary.aic) and np.isnan(summary.bic)
 ## How many observations do I need?
 
 There is no fixed number. With as many parameters as rows, or more, a model
-still returns numbers that mean nothing. `ParametricSFA.fit` warns then; the
-other models do not:
+still returns numbers that mean nothing. `fit` of `ParametricSFA` and
+`CorrectedOLS` warns then; the other models do not:
 
 ```python
 model = ParametricSFA(frontier="translog").fit(X[:4], y[:4])
@@ -413,7 +416,9 @@ import pandas as pd
 columns = ["labour", "capital", "energy"][: X.shape[1]]
 frame = pd.DataFrame(X, columns=columns)
 named = ParametricSFA().fit(frame, y)
-np.testing.assert_allclose(named.predict(frame[::-1][columns]), named.predict(frame)[::-1])
+np.testing.assert_allclose(
+    named.predict(frame[::-1][columns]), named.predict(frame)[::-1]
+)
 ```
 
 ```python raises ValueError

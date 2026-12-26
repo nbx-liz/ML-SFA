@@ -192,7 +192,7 @@ class MonotonicMLP(nn.Module):
 
     def forward(self, x):
         for raw_w, bias in zip(self.raw_weights, self.biases):
-            w = F.softplus(raw_w)      # W ≥ 0 を保証
+            w = F.softplus(raw_w)  # W ≥ 0 を保証
             x = activation(x @ w + bias)  # 単調増加活性化（下記）
         return x
 ```
@@ -343,7 +343,9 @@ PyTorch autograd によりどの分布でも勾配は自動計算される。
 class JointNNSFA(nn.Module):
     def __init__(self, in_dim, hidden_dims, monotonic=True):
         super().__init__()
-        self.frontier_net = MonotonicMLP(in_dim, hidden_dims) if monotonic else MLP(in_dim, hidden_dims)
+        self.frontier_net = (
+            MonotonicMLP(in_dim, hidden_dims) if monotonic else MLP(in_dim, hidden_dims)
+        )
         self.log_sigma_v = nn.Parameter(torch.tensor(0.0))
         self.log_sigma_u = nn.Parameter(torch.tensor(0.0))
 
@@ -359,9 +361,7 @@ class JointNNSFA(nn.Module):
         lam = sigma_u / sigma_v
         z = eps * lam / sigma
         nll = -torch.sum(
-            -torch.log(sigma)
-            - 0.5 * (eps / sigma)**2
-            + torch.special.log_ndtr(-z)
+            -torch.log(sigma) - 0.5 * (eps / sigma) ** 2 + torch.special.log_ndtr(-z)
         )
         return nll
 ```
@@ -373,16 +373,20 @@ class JointNNSFA(nn.Module):
 optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
 for epoch in range(pretrain_epochs):
     loss = F.mse_loss(model(X), y)
-    optimizer.zero_grad(); loss.backward(); optimizer.step()
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
 
 # Phase 1: SFA fine-tuning
 optimizer = torch.optim.LBFGS(model.parameters(), lr=1.0, max_iter=20)
 for epoch in range(finetune_epochs):
+
     def closure():
         optimizer.zero_grad()
         loss = model.sfa_nll(X, y)
         loss.backward()
         return loss
+
     optimizer.step(closure)
 ```
 

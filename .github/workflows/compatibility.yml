@@ -39,11 +39,14 @@ jobs:
           - extra: bart
             install: ".[bart]"
             model: BARTFrontierSFA
+          - extra: stoned
+            install: ".[stoned]"
+            model: StoNED
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           version: "latest"
       - run: uv venv --python 3.11
@@ -62,10 +65,10 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           version: "latest"
       - run: uv python install 3.12
@@ -84,15 +87,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           version: "latest"
       - run: uv venv --python 3.13
-      - run: uv pip install --upgrade ".[nn,bart]" "pytest>=8.0" nbclient nbformat ipykernel matplotlib
+      - run: uv pip install --upgrade ".[nn,bart,stoned]" "pytest>=8.0" nbclient nbformat ipykernel matplotlib
       - run: uv pip list
-      - run: uv run --no-sync python -c "from ml_sfa.models import BARTFrontierSFA, NNFrontierSFA"
+      - run: uv run --no-sync python -c "from ml_sfa.models import BARTFrontierSFA, NNFrontierSFA, StoNED"
       - run: uv run --no-sync python -c "import ipykernel, matplotlib, nbclient, nbformat"
       - run: uv run --no-sync pytest -q
