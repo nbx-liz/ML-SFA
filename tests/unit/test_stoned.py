@@ -262,6 +262,73 @@ def test_almost_equal_inputs_have_one_frontier(cost: bool, jitter: float) -> Non
         np.testing.assert_array_equal(model.predict(X[::-1]), expected[::-1])
 
 
+@pytest.mark.parametrize("jitter", [1e-9, 1e-7, 3e-6, 3e-5, 1e-4])
+@pytest.mark.parametrize("cost", [False, True])
+def test_training_rows_keep_their_values(
+    cost: bool, jitter: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever the order and the other rows, also for almost equal inputs (#80).
+
+    The fitted values are drawn, so that almost equal rows have very different ones,
+    as at a jump of the frontier. The solver cannot fit all such data.
+    """
+    rng = np.random.default_rng(0)
+    X = np.repeat(rng.uniform(1.0, 10.0, (15, 2)), 4, axis=0)
+    X *= np.exp(rng.normal(0.0, jitter, X.shape))
+    y = rng.normal(0.0, 0.3, 60)
+    average = y + rng.normal(0.0, 0.3, 60)
+    monkeypatch.setattr(
+        stoned_module, "shape_constrained_regression", lambda *_, **__: average
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the residuals can have a wrong skewness
+        model = StoNED(cost=cost).fit(X, y)
+    expected = model.predict(X)
+    np.testing.assert_allclose(np.diff(expected), np.diff(average), atol=1e-12)
+    np.testing.assert_array_equal(model.predict(X[:59]), expected[:59])
+    np.testing.assert_array_equal(model.predict(X[::-1]), expected[::-1])
+    # Only almost equal rows change places.
+    swapped = np.arange(60).reshape(15, 4)[:, ::-1].ravel()
+    np.testing.assert_array_equal(model.predict(X[swapped]), expected[swapped])
+    # Rounding of some rows changes nothing.
+    rounded = X[swapped]
+    rounded[::7] *= 1.0 + 1e-12
+    np.testing.assert_array_equal(model.predict(rounded), expected[swapped])
+
+
+@pytest.mark.parametrize("settings", cnls_module._SETTINGS)
+@pytest.mark.parametrize("cost", [False, True])
+def test_all_solver_settings_give_the_same_fit(
+    cost: bool, settings: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The later ones are only used when the solver fails with the others."""
+    data = simulate_sfa(n_obs=60, n_inputs=2, cost=cost, seed=3)
+    y = np.asarray(data.y)
+    expected = shape_constrained_regression(data.X, y, cost=cost, constant=False)
+    monkeypatch.setattr(cnls_module, "_SETTINGS", (settings,))
+    fitted = shape_constrained_regression(data.X, y, cost=cost, constant=False)
+    np.testing.assert_allclose(fitted, expected, atol=1e-3)
+    assert np.sum((y - fitted) ** 2) == pytest.approx(
+        np.sum((y - expected) ** 2), rel=1e-5
+    )
+
+
+@pytest.mark.parametrize("cost", [False, True])
+def test_rounded_training_data_are_recognised(cost: bool) -> None:
+    """In any order, and with new rows between them."""
+    data = simulate_sfa(n_obs=60, n_inputs=2, cost=cost, seed=3)
+    model = StoNED(cost=cost).fit(data.X, data.y)
+    expected = model.predict(data.X)
+    for X in (data.X.astype(np.float32), data.X * 3.0 / 3.0):
+        np.testing.assert_array_equal(model.predict(X), expected)
+        np.testing.assert_array_equal(model.predict(X[::-1]), expected[::-1])
+        mixed = np.vstack([data.X[:5] * 1.01, X])
+        np.testing.assert_array_equal(model.predict(mixed)[5:], expected)
+    inside = np.median(data.X, axis=0, keepdims=True)
+    lower, upper = model.predict(np.vstack([inside, inside * (1.0 + 1e-3)]))
+    assert lower < upper  # inputs that differ by more than rounding stay apart
+
+
 @pytest.mark.parametrize("cost", [False, True])
 def test_predict_tries_a_second_method(
     cost: bool, monkeypatch: pytest.MonkeyPatch
