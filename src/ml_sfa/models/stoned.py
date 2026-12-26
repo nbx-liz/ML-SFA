@@ -14,7 +14,7 @@ from ml_sfa.models._moments import (
     moment_estimates,
     quasi_likelihood_estimates,
 )
-from ml_sfa.models.base import BaseSFAEstimator, SFASummary, same_inputs
+from ml_sfa.models.base import BaseSFAEstimator, SFASummary
 
 __all__ = ["StoNED"]
 
@@ -27,6 +27,8 @@ _MANY_OBSERVATIONS = 500
 # A smaller standard deviation of the residuals is within the error of the solver.
 # They are logarithms, so this does not depend on the units.
 _NO_RESIDUAL = 1e-4
+# Largest relative difference of a training row that was rounded, also to float32.
+_SAME_ROW = 1e-7
 
 
 class StoNED(BaseSFAEstimator):
@@ -94,14 +96,14 @@ class StoNED(BaseSFAEstimator):
         _check_positive(X)
         # Training rows keep their fitted values. Where the frontier is steep, the
         # tolerance of the solver would change them.
-        rows = map(tuple, self._X_fit.tolist())
-        fitted = dict(zip(rows, self._frontier_fit.tolist(), strict=True))
-        frontier = np.array([fitted.get(tuple(x), np.nan) for x in X.tolist()])
+        frontier = np.full(len(X), np.nan)
+        for i, x in enumerate(X):
+            with np.errstate(over="ignore"):
+                difference = np.max(np.abs(self._X_fit - x) / x, axis=1)
+            nearest = int(np.argmin(difference))
+            if difference[nearest] <= _SAME_ROW:
+                frontier[i] = self._frontier_fit[nearest]
         new = np.isnan(frontier)
-        if not new.any():
-            return frontier
-        if same_inputs(X, self._X_fit):  # apart from rounding
-            return self._frontier_fit.copy()
         frontier[new] = envelope(
             X[new],
             self._X_fit,

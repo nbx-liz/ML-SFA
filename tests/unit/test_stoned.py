@@ -263,6 +263,26 @@ def test_almost_equal_inputs_have_one_frontier(cost: bool, jitter: float) -> Non
         # Only almost equal rows change places.
         swapped = np.arange(60).reshape(15, 4)[:, ::-1].ravel()
         np.testing.assert_array_equal(model.predict(X[swapped]), expected[swapped])
+        # Rounding of some rows changes nothing.
+        rounded = X[swapped]
+        rounded[::7] *= 1.0 + 1e-12
+        np.testing.assert_array_equal(model.predict(rounded), expected[swapped])
+
+
+@pytest.mark.parametrize("cost", [False, True])
+def test_rounded_training_data_are_recognised(cost: bool) -> None:
+    """In any order, and with new rows between them."""
+    data = simulate_sfa(n_obs=60, n_inputs=2, cost=cost, seed=3)
+    model = StoNED(cost=cost).fit(data.X, data.y)
+    expected = model.predict(data.X)
+    for X in (data.X.astype(np.float32), data.X * 3.0 / 3.0):
+        np.testing.assert_array_equal(model.predict(X), expected)
+        np.testing.assert_array_equal(model.predict(X[::-1]), expected[::-1])
+        mixed = np.vstack([data.X[:5] * 1.01, X])
+        np.testing.assert_array_equal(model.predict(mixed)[5:], expected)
+    inside = np.median(data.X, axis=0, keepdims=True)
+    lower, upper = model.predict(np.vstack([inside, inside * (1.0 + 1e-3)]))
+    assert lower < upper  # inputs that differ by more than rounding stay apart
 
 
 @pytest.mark.parametrize("cost", [False, True])
