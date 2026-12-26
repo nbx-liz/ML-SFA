@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `CorrectedOLS`, least squares with a shifted intercept (COLS and MOLS), as a
   simple baseline. It is part of the model comparison. (#76)
 - `StoNED`, a frontier with shape constraints instead of a functional form, in
-  the new extra `stoned`. `docs/validation.md` compares it with pyStoNED. (#77)
+  the new extra `stoned`. `docs/validation.md` compares it with pyStoNED. (#77, #80)
 
 ## [0.2.0] - 2026-12-26
 

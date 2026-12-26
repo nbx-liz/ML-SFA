@@ -22,7 +22,7 @@ except ImportError as error:
 
 __all__ = ["ConvergenceError", "envelope", "shape_constrained_regression"]
 
-_MAX_STEPS = 50
+_MAX_STEPS = 200
 # Largest accepted violation of a constraint, relative to the frontier.
 _TOLERANCE = 1e-6
 # Smallest relative change of the sum of squares that counts as progress.
@@ -36,7 +36,12 @@ _CUTS_PER_ROW = 3
 _SETTINGS = (
     {"equilibrate_enable": False},
     {"max_step_fraction": 0.9, "static_regularization_constant": 1e-10},
+    {"max_step_fraction": 0.9, "equilibrate_enable": False},
 )
+# Methods for the linear programmes. The first one can stop without a result when
+# inputs are almost equal.
+_METHODS = ("highs", "highs-ipm")
+_INFEASIBLE = 2  # status of linprog
 
 
 class ConvergenceError(RuntimeError):
@@ -196,7 +201,8 @@ def envelope(
 
     For production it is the smallest increasing concave function that is not
     below the fitted values, for cost the largest convex one that is not above
-    them. ``nan`` where none exists.
+    them. ``nan`` where none exists. Rows of ``X_fit`` keep their fitted values:
+    where the frontier is steep, the tolerance of the solver would change them.
     """
     scale = X_fit.mean(axis=0)
     shift = float(np.max(phi_log))
@@ -204,22 +210,27 @@ def envelope(
     points, targets = X_fit / scale, X / scale
     sign = -1.0 if cost else 1.0
     equality = {} if constant else {"A_eq": np.ones((1, len(phi))), "b_eq": [1.0]}
-    result = np.full(len(X), np.nan)
-    for row, target in enumerate(targets):
+    fitted = dict(zip(map(tuple, X_fit.tolist()), phi_log.tolist(), strict=True))
+    result = np.array([fitted.get(tuple(x), np.nan) for x in X.tolist()])
+    for row in np.flatnonzero(np.isnan(result)):
+        target = targets[row]
         # Production: best mix of observations that needs no more inputs.
         # Cost: cheapest mix that makes at least the outputs.
-        found = linprog(
-            -sign * phi,
-            A_ub=sign * points.T,
-            b_ub=sign * target,
-            method="highs",
-            **equality,
-        )
+        for method in _METHODS:
+            found = linprog(
+                -sign * phi,
+                A_ub=sign * points.T,
+                b_ub=sign * target,
+                method=method,
+                **equality,
+            )
+            if found.status in (0, _INFEASIBLE):
+                break
         if found.status == 0:
             value = -sign * float(found.fun)
             if value > 0.0:
                 result[row] = np.log(value) + shift
-        elif found.status != 2:  # 2: infeasible
+        elif found.status != _INFEASIBLE:
             msg = f"The linear programme was not solved: {found.message}"
             raise ConvergenceError(msg)
     return result
