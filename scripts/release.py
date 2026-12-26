@@ -3,6 +3,7 @@
 
 Usage:
     uv run python scripts/release.py v0.1.0
+    python scripts/release.py notes v0.1.0  # only print the release notes
 
 What it does:
     1. Validates version format and semver increment
@@ -78,17 +79,15 @@ def validate_version(new: str, current: str) -> str:
 def extract_changelog_section(version: str) -> str:
     """Extract the CHANGELOG.md section for a given version."""
     ver = version.lstrip("v")
-    try:
-        with open("CHANGELOG.md") as f:
-            content = f.read()
-    except FileNotFoundError:
-        return f"Release {ver}"
+    with open("CHANGELOG.md", encoding="utf-8") as f:
+        content = f.read()
 
     pattern = rf"## \[{re.escape(ver)}\].*?\n(.*?)(?=\n## \[|\Z)"
     match = re.search(pattern, content, re.DOTALL)
-    if match:
-        return match.group(1).strip()
-    return f"Release {ver}"
+    if match is None or not match.group(1).strip():
+        print(f"ERROR: CHANGELOG.md has no entry for [{ver}].", file=sys.stderr)
+        sys.exit(1)
+    return match.group(1).strip()
 
 
 def check_branch() -> None:
@@ -105,7 +104,7 @@ def check_branch() -> None:
 def check_changelog_has_version(version: str) -> None:
     """Ensure CHANGELOG.md has an entry for this version."""
     ver = version.lstrip("v")
-    with open("CHANGELOG.md") as f:
+    with open("CHANGELOG.md", encoding="utf-8") as f:
         content = f.read()
     if f"## [{ver}]" not in content:
         print(
@@ -117,6 +116,10 @@ def check_changelog_has_version(version: str) -> None:
 
 
 def main() -> None:
+    if len(sys.argv) == 3 and sys.argv[1] == "notes":
+        notes = extract_changelog_section(sys.argv[2])
+        sys.stdout.buffer.write(f"{notes}\n".encode())
+        return
     if len(sys.argv) != 2:
         print("Usage: uv run python scripts/release.py v0.1.0", file=sys.stderr)
         sys.exit(1)
@@ -155,7 +158,9 @@ def main() -> None:
 - Type: {bump_type}
 """
 
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
+    with tempfile.NamedTemporaryFile(
+        mode="w", suffix=".md", delete=False, encoding="utf-8"
+    ) as f:
         f.write(pr_body)
         body_file = f.name
 

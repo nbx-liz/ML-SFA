@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
+The numerical results of every model change, and wrong input now raises errors.
+`docs/migration.md` says what users of v0.1.0 have to check.
+
 ### Added
 
 - LICENSE file, citation metadata, contribution guide, security policy and code
@@ -17,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SFADataset.cost` records whether simulated data are cost data. (#27)
 - `ParametricSFA` has `coef_table()` with standard errors and confidence
   intervals, `coef_names_`, and `inefficiency_test()`, a likelihood ratio test of
-  "no inefficiency". (#41)
+  "no inefficiency" that returns an `InefficiencyTest`. (#41, #47)
 - `BARTFrontierSFA` has `max_rhat_`, the largest R-hat of a fit. `fit` warns when
   it is above 1.05, or when a single chain does not allow the check. (#39)
 - A user guide, API reference, FAQ, migration notes and a page on adding a
@@ -37,13 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   columns, columns of a data frame with other names or in another order, NaN or
   infinity, or `y` that is not one value per row. Before, they could return
   wrong numbers, such as an n by n table for a `y` of shape (n, 1), which is
-  now flattened as in `fit`. `X` without rows and a single number as `y` are
-  also refused now. (#52)
+  now flattened as in `fit`. `X` without rows is also refused now, and a single
+  number as `y` raises an error. (#52)
 - `ParametricSFA.fit` raises `ValueError` for an unknown `frontier`, which fitted
   a translog before, and warns when there are not more observations than
   parameters. (#52)
 - `NNFrontierSFA` keeps `hidden_dims=None` as it is passed; `fit` uses
-  `[64, 32]`. (#52)
+  `[64, 32]`. `n_inits` below 1 raises `ValueError` instead of `RuntimeError`. (#52)
 - The minimum version of scikit-learn is 1.6. `ml_sfa.models` needs it, so older
   versions could not be imported. (#52)
 - The `bart` extra needs PyMC 5.24 and PyMC-BART 0.10 or later. The old minimum
@@ -90,8 +95,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ParametricSFA` stopped before the maximum of the likelihood for large values
   of `y`, and for translog frontiers with inputs in large units. It then often
   found no inefficiency. (#44)
-- `ParametricSFA` no longer warns that a correct fit is not at a maximum, and no
-  longer reports `nan` standard errors, when `y` has extreme units. (#47)
 - `NNFrontierSFA` with `monotonic=True` (the default) could only represent convex
   frontiers, so efficiency estimates were far off. It now represents increasing
   frontiers of any curvature. (#22)

@@ -11,58 +11,60 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    outputs:
-      tag: ${{ steps.version.outputs.tag }}
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
 
       - name: Extract version from PR title
         id: version
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
         run: |
-          TITLE="${{ github.event.pull_request.title }}"
           VERSION=$(echo "$TITLE" | grep -oP 'v\d+\.\d+\.\d+')
           echo "tag=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Extracted version: $VERSION"
 
-      - name: Validate tag does not exist
+      # A tag at this commit is from an earlier attempt of this job.
+      - name: Validate that the tag is new
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          if git rev-parse "${{ steps.version.outputs.tag }}" >/dev/null 2>&1; then
-            echo "::error::Tag ${{ steps.version.outputs.tag }} already exists"
+          EXISTING=$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}" || true)
+          if [ -n "$EXISTING" ] && [ "$EXISTING" != "$(git rev-parse HEAD)" ]; then
+            echo "::error::Tag $TAG already exists at another commit"
             exit 1
           fi
 
+      # The notes go through a file: in a command, the shell would run the text
+      # between backticks.
       - name: Extract release notes from CHANGELOG
-        id: notes
-        run: |
-          TAG="${{ steps.version.outputs.tag }}"
-          VER="${TAG#v}"
-          NOTES=$(awk "/^## \[${VER}\]/{flag=1; next} /^## \[/{flag=0} flag" CHANGELOG.md)
-          echo "notes<<EOFNOTES" >> "$GITHUB_OUTPUT"
-          echo "$NOTES" >> "$GITHUB_OUTPUT"
-          echo "EOFNOTES" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: python3 scripts/release.py notes "$TAG" > "$RUNNER_TEMP/notes.md"
 
       - name: Create tag
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          git tag "${{ steps.version.outputs.tag }}"
-          git push origin "${{ steps.version.outputs.tag }}"
+          git rev-parse --verify --quiet "refs/tags/$TAG" || git tag "$TAG"
+          git push origin "$TAG"
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release create "${{ steps.version.outputs.tag }}" \
-            --title "${{ steps.version.outputs.tag }}" \
-            --notes "${{ steps.notes.outputs.notes }}"
+          gh release view "$TAG" ||
+            gh release create "$TAG" --verify-tag --title "$TAG" \
+              --notes-file "$RUNNER_TEMP/notes.md"
 
-  # GITHUB_TOKEN push does not trigger other workflows,
-  # so we call release.yml directly via workflow_call.
-  publish:
-    needs: tag-and-release
-    uses: ./.github/workflows/release.yml
-    with:
-      tag: ${{ needs.tag-and-release.outputs.tag }}
-    permissions:
-      contents: read
-      id-token: write
+      # A tag pushed with GITHUB_TOKEN starts no workflow. PyPI does not support a
+      # reusable workflow as trusted publisher, so release.yml runs on its own.
+      - name: Start publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: gh workflow run release.yml --ref "$TAG" -f tag="$TAG"
