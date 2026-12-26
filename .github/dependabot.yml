@@ -11,7 +11,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-    # One pull request, because each change of uv.lock conflicts with the others.
+    # One pull request, so that uv.lock is resolved and tested once for all updates.
     groups:
       python:
         patterns: ["*"]
