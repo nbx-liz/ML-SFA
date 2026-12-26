@@ -17,7 +17,8 @@ from ml_sfa.models._sfa_loss import (  # noqa: E402
 from ml_sfa.models.nn_frontier import NNFrontierSFA  # noqa: E402
 
 _ARGUMENTS = np.array(
-    [-1e12, -1e10, -1e6, -1e3, -101.0, -99.0, -5.0, -1e-9, 0.0, 1e-9, 3.0, 10.0]
+    [-1e12, -1e10, -1e6, -1e3, -101.0, -100.0, -99.0, -5.0, -1e-9, 0.0, 1e-9]
+    + [3.0, 10.0]
 )
 
 

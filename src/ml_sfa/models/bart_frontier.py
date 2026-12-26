@@ -288,8 +288,11 @@ class BARTFrontierSFA(BaseSFAEstimator):
         self._mu_posterior_mean: FloatArray = frontier.mean(
             dim=("chain", "draw")
         ).values
+        # PyMC 6 returns a DataTree, which gives only one variable at a time.
         self.max_rhat_ = self._check_convergence(
-            posterior[["sigma_v", "sigma_u"]].assign(frontier=frontier)
+            frontier.to_dataset(name="frontier").assign(
+                sigma_v=posterior["sigma_v"], sigma_u=posterior["sigma_u"]
+            )
         )
 
         # u posterior for TE computation, shape (chains, draws, n)

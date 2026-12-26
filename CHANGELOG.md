@@ -76,6 +76,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `BARTFrontierSFA` works with PyMC 6; `fit` raised `NotImplementedError`. With
+  new PyTorch versions, the gradient of `NNFrontierSFA` was wrong for single
+  values. (#58)
 - `NNFrontierSFA` raised an error for reversed arrays such as `X[::-1]`. (#52)
 - `BARTFrontierSFA` took other data for the training data when they were very
   small, or when `y` was far from zero. (#52)
