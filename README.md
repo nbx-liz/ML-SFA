@@ -23,6 +23,7 @@ Requires Python 3.11 or later.
 pip install ml-sfa          # ParametricSFA, CorrectedOLS and KernelSFA
 pip install "ml-sfa[nn]"    # adds NNFrontierSFA (PyTorch)
 pip install "ml-sfa[bart]"  # adds BARTFrontierSFA (PyMC)
+pip install "ml-sfa[stoned]"  # adds StoNED (Clarabel)
 ```
 
 ## Quick start
@@ -49,8 +50,8 @@ print(model.inefficiency_test())  # small p value: the data show inefficiency
 ```
 
 **Data format.** `X` holds the inputs in original units. It must be positive for
-`ParametricSFA`, `CorrectedOLS` and `KernelSFA`, which take the logarithm
-themselves. `y` is the **logarithm** of output. With `cost=True`, `y` is the
+all models except `NNFrontierSFA` and `BARTFrontierSFA`. No model needs `X` in
+logarithms. `y` is the **logarithm** of output. With `cost=True`, `y` is the
 logarithm of cost, and `X` holds the output quantities and input prices.
 
 ## Models
@@ -60,6 +61,7 @@ logarithm of cost, and `X` holds the output quantities and input prices.
 | `ParametricSFA` | Cobb-Douglas or translog, maximum likelihood | none | yes |
 | `CorrectedOLS` | Cobb-Douglas or translog, least squares with a shifted intercept (COLS, MOLS) | none | yes |
 | `KernelSFA` | local polynomial | none | no |
+| `StoNED` | increasing and concave (convex for cost), without a functional form | `stoned` | yes, inside the range of the training data |
 | `NNFrontierSFA` | neural network | `nn` | yes |
 | `BARTFrontierSFA` | Bayesian additive regression trees, credible intervals | `bart` | no |
 
@@ -101,8 +103,10 @@ for result in results:
   minutes, and warns when the chains have not converged (see `max_rhat_`).
 - `CorrectedOLS` is a baseline. With `inefficiency=None` it has no noise, so one
   outlier lowers the efficiency of all firms.
-- `CorrectedOLS`, `KernelSFA` and `BARTFrontierSFA` report `nan` for AIC and BIC,
-  because these are not defined for them.
+- `StoNED` supports only half-normal inefficiency. It compares all pairs of
+  observations, so more than 500 of them can take minutes or hours.
+- `CorrectedOLS`, `KernelSFA`, `StoNED` and `BARTFrontierSFA` report `nan` for AIC
+  and BIC, because these are not defined for them.
 - Only `ParametricSFA` has standard errors. They are `nan`, with a warning, where
   the usual theory does not apply, for example when the noise vanishes.
 - There are no panel data models.

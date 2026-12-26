@@ -15,6 +15,7 @@ __all__ = [
     "NNFrontierSFA",
     "ParametricSFA",
     "SFASummary",
+    "StoNED",
 ]
 
 
@@ -28,5 +29,9 @@ def __getattr__(name: str) -> object:
         from ml_sfa.models.bart_frontier import BARTFrontierSFA
 
         return BARTFrontierSFA
+    if name == "StoNED":
+        from ml_sfa.models.stoned import StoNED
+
+        return StoNED
     msg = f"module {__name__!r} has no attribute {name!r}"
     raise AttributeError(msg)

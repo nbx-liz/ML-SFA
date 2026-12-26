@@ -1,7 +1,7 @@
 # Validation against published results
 
 `ParametricSFA` gives the results of established software on two public data
-sets. Nothing was tuned: both use the default settings.
+sets, and `StoNED` on one. Nothing was tuned.
 
 ## FRONTIER 4.1, production frontier
 
@@ -46,6 +46,29 @@ package. The tests of ML-SFA repeat this comparison.
 |---|---|---|
 | half-normal | 66.864907 | 66.864907 |
 | exponential | 67.960884 | 67.960884 |
+
+## pyStoNED, cost frontier
+
+89 electricity firms with total cost and three outputs, from the paper on the
+package pyStoNED ([Dai et al., 2021](https://arxiv.org/abs/2109.12962)). `StoNED`
+has variable returns to scale here. The residuals are those of the first stage,
+before the shift by the mean inefficiency.
+
+| Quantity | pyStoNED | ML-SFA |
+|---|---|---|
+| residual, firm 1 | 0.037954 | 0.037942 |
+| residual, firm 2 | 0.030100 | 0.030104 |
+| residual, firm 89 | 0.048602 | 0.048598 |
+| mean inefficiency, quasi-likelihood | 0.057762 | 0.057796 |
+
+The paper also gives a mean inefficiency of 0.0286 with the method of moments.
+ML-SFA reports 0, with a warning, because the residuals are skewed in the wrong
+direction. The published number equals the formula for a very small skewness in
+the right direction.
+
+The data have the licence GPL-3 and are not in this repository.
+`benchmarks/validate_pystoned.py` says where to find them and prints this
+comparison.
 
 ## What this does not show
 

@@ -63,7 +63,7 @@ def test_example_with_extras_runs(page: Path, block: Block) -> None:
 
 
 def test_there_are_examples_with_extras() -> None:
-    """Both extras have an example that runs."""
+    """Each extra has an example that runs."""
     assert {block.kind for _, block in EXTRAS_BLOCKS} == set(EXTRAS)
 
 

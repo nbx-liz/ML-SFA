@@ -39,6 +39,9 @@ jobs:
           - extra: bart
             install: ".[bart]"
             model: BARTFrontierSFA
+          - extra: stoned
+            install: ".[stoned]"
+            model: StoNED
     steps:
       - uses: actions/checkout@v7
         with:
@@ -91,8 +94,8 @@ jobs:
         with:
           version: "latest"
       - run: uv venv --python 3.13
-      - run: uv pip install --upgrade ".[nn,bart]" "pytest>=8.0" nbclient nbformat ipykernel matplotlib
+      - run: uv pip install --upgrade ".[nn,bart,stoned]" "pytest>=8.0" nbclient nbformat ipykernel matplotlib
       - run: uv pip list
-      - run: uv run --no-sync python -c "from ml_sfa.models import BARTFrontierSFA, NNFrontierSFA"
+      - run: uv run --no-sync python -c "from ml_sfa.models import BARTFrontierSFA, NNFrontierSFA, StoNED"
       - run: uv run --no-sync python -c "import ipykernel, matplotlib, nbclient, nbformat"
       - run: uv run --no-sync pytest -q

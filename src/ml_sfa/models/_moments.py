@@ -1,15 +1,22 @@
-"""Noise and inefficiency from the moments of regression residuals."""
+"""Noise and inefficiency from the residuals of an average function."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.optimize import minimize_scalar
+from scipy.special import log_ndtr
 
 from ml_sfa._types import FloatArray
 from ml_sfa.utils.distributions import Exponential, HalfNormal
 
-__all__ = ["MomentEstimates", "conditional_inefficiency", "moment_estimates"]
+__all__ = [
+    "MomentEstimates",
+    "conditional_inefficiency",
+    "moment_estimates",
+    "quasi_likelihood_estimates",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +58,19 @@ class MomentEstimates:
     warning: str | None = None
 
 
+_EXACT = "the frontier fits the data exactly, so all efficiencies are 1"
+_NO_INEFFICIENCY = (
+    "the residuals are not skewed towards inefficiency, so the model found "
+    "no inefficiency and all efficiencies are 1"
+)
+_NO_NOISE = (
+    "the residuals are more skewed than the distribution of the inefficiency "
+    "allows, so the model found no noise; check for outliers"
+)
+# Angles whose tangent is sigma_u / sigma_v. The right angle would mean no noise.
+_ANGLES = np.linspace(0.0, np.pi / 2.0, 160)
+
+
 def moment_estimates(residuals: FloatArray, inefficiency: str) -> MomentEstimates:
     """Split the residuals into noise and inefficiency.
 
@@ -68,26 +88,57 @@ def moment_estimates(residuals: FloatArray, inefficiency: str) -> MomentEstimate
     centred = residuals - np.mean(residuals)
     scale = float(np.std(centred))
     if scale == 0.0:
-        warning = "the frontier fits the data exactly, so all efficiencies are 1"
-        return MomentEstimates(0.0, 0.0, 0.0, warning)
+        return MomentEstimates(0.0, 0.0, 0.0, _EXACT)
     skewness = float(np.mean((centred / scale) ** 3))
     if skewness >= 0.0:
-        warning = (
-            "the residuals are not skewed towards inefficiency, so the model found "
-            "no inefficiency and all efficiencies are 1"
-        )
-        return MomentEstimates(scale, 0.0, 0.0, warning)
+        return MomentEstimates(scale, 0.0, 0.0, _NO_INEFFICIENCY)
     ratio = float(np.cbrt(-skewness / shape.third))
     noise_share = 1.0 - shape.variance * ratio**2
     if noise_share > 0.0:
         sigma_v = scale * float(np.sqrt(noise_share))
         return MomentEstimates(sigma_v, scale * ratio, scale * ratio * shape.mean)
     sigma_u = scale / float(np.sqrt(shape.variance))
-    warning = (
-        "the residuals are more skewed than the distribution of the inefficiency "
-        "allows, so the model found no noise; check for outliers"
+    return MomentEstimates(0.0, sigma_u, sigma_u * shape.mean, _NO_NOISE)
+
+
+def quasi_likelihood_estimates(residuals: FloatArray) -> MomentEstimates:
+    """Split the residuals for half-normal inefficiency by maximum likelihood.
+
+    Fan, Li and Weersink (1996): the residuals give the total variance and the
+    mean inefficiency for each ratio of the scales, so that only this ratio is
+    left to estimate. Without skewness towards inefficiency the estimate is zero
+    inefficiency; the noise can become small, but never zero.
+
+    Parameters
+    ----------
+    residuals : FloatArray
+        Residuals with the sign of production, ``v - u`` plus a constant.
+    """
+    centred = residuals - np.mean(residuals)
+    scale = float(np.std(centred))
+    if scale == 0.0:
+        return MomentEstimates(0.0, 0.0, 0.0, _EXACT)
+    centred = centred / scale
+    mean = _SHAPES["half-normal"].mean
+
+    def loss(angle: float) -> float:
+        """Negative log-likelihood per observation, without constants."""
+        sigma = 1.0 / np.sqrt(1.0 - (mean * np.sin(angle)) ** 2)
+        epsilon = centred / sigma - mean * np.sin(angle)
+        terms = log_ndtr(-epsilon * np.tan(angle)) - epsilon**2 / 2.0
+        return float(np.log(sigma) - np.mean(terms))
+
+    best = int(np.argmin([loss(angle) for angle in _ANGLES[:-1]]))
+    if best == 0:
+        return MomentEstimates(scale, 0.0, 0.0, _NO_INEFFICIENCY)
+    bounds = (_ANGLES[best - 1], _ANGLES[best + 1])
+    found = minimize_scalar(
+        loss, bounds=bounds, method="bounded", options={"xatol": 1e-10}
     )
-    return MomentEstimates(0.0, sigma_u, sigma_u * shape.mean, warning)
+    angle = float(found.x)
+    sigma = scale / np.sqrt(1.0 - (mean * np.sin(angle)) ** 2)
+    sigma_v, sigma_u = float(sigma * np.cos(angle)), float(sigma * np.sin(angle))
+    return MomentEstimates(sigma_v, sigma_u, sigma_u * mean)
 
 
 def conditional_inefficiency(
