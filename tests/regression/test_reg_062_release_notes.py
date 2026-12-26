@@ -11,8 +11,9 @@ import pytest
 
 ROOT = Path(__file__).parents[2]
 _WORKFLOWS = sorted((ROOT / ".github/workflows").glob("*.yml"))
-# Text that a shell must not see as code: titles, branch names, earlier results.
-_UNSAFE = re.compile(r"\$\{\{\s*(github\.event\.|github\.head_ref|steps\.|inputs\.)")
+# Values that nobody outside can choose. All others have to come through ``env``.
+_SAFE = r"(matrix\.[\w-]+|github\.base_ref|github\.ref)"
+_UNSAFE = re.compile(r"\$\{\{(?!\s*" + _SAFE + r"\s*\}\})")
 
 
 def _notes(version: str) -> subprocess.CompletedProcess[str]:
@@ -76,3 +77,29 @@ def test_the_check_finds_an_inserted_title() -> None:
         f"          {unsafe}"
     ]
     assert any(_UNSAFE.search(x) for x in _shell_lines(f"      - run: {unsafe}\n"))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "github.ref_name",
+        "needs.build.outputs.tag",
+        "format('{0}', github.event.x)",
+        "github['event'].x",
+        "github.ref || github.event.x",
+    ],
+)
+def test_the_check_allows_only_listed_values(value: str) -> None:
+    """Other ways to insert the same text are found too."""
+    assert _UNSAFE.search("echo ${{ " + value + " }}")
+    assert not _UNSAFE.search("echo ${{ matrix.extra }} ${{ github.ref }}")
+
+
+def test_publishing_runs_as_its_own_workflow() -> None:
+    """PyPI does not support reusable workflows as trusted publishers."""
+    release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    start = (ROOT / ".github/workflows/auto-release.yml").read_text(encoding="utf-8")
+    assert "workflow_call" not in release
+    assert "workflow_dispatch:" in release
+    assert 'gh workflow run release.yml --ref "$TAG" -f tag="$TAG"' in start
+    assert "actions: write" in start
