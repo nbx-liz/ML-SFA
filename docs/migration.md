@@ -17,6 +17,7 @@ of the two versions in one analysis.
 | `predict`, `efficiency` and other methods with other columns than in `fit`, or with missing values | raise `ValueError`; v0.1.0 could return wrong numbers | pass the columns of `fit`, in the same order |
 | scikit-learn 1.4 or 1.5 | not supported | install 1.6 or later |
 | the `bart` extra with PyMC before 5.24 or PyMC-BART before 0.10 | not supported | install these versions or later; they need NumPy 2 |
+| `statsmodels` or `matplotlib` used in your own code | ML-SFA no longer requires them | install them yourself |
 | `BARTFrontierSFA(inefficiency="truncated-normal")` | raises `ValueError` | use `"half-normal"` or `"exponential"` |
 | `credible_interval` on new data | raises `NotImplementedError` | use it on the training data |
 | AIC or BIC of `KernelSFA` or `BARTFrontierSFA` | now `nan` | compare models by [simulation](guide.md#compare-models-by-simulation) |

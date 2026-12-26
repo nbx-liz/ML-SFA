@@ -364,6 +364,41 @@ other = ParametricSFA(frontier="translog").fit(X * 1000.0, shifted)
 np.testing.assert_allclose(base, other.efficiency(X * 1000.0, shifted), atol=1e-6)
 ```
 
+## Why does another program report other efficiencies?
+
+**Cause.** There are several usual definitions:
+
+| Definition | Reported by |
+|---|---|
+| `exp(-E[u])` (Jondrow, Lovell, Materov and Schmidt, 1982) | ML-SFA |
+| `E[exp(-u)]` (Battese and Coelli, 1988), never lower than the first one | FRONTIER 4.1 for production |
+| `E[exp(u)]`, 1 or higher: the cost relative to the frontier | FRONTIER 4.1 for cost, according to its guide |
+
+In the [comparison](validation.md) with FRONTIER for a production frontier, the
+first two differ by up to 0.011 for a firm, although the estimates are the same.
+
+**What to do.** Compare the coefficients and the log-likelihood first. For the
+other definitions in a half-normal model:
+
+```python
+from scipy.special import log_ndtr
+
+model = ParametricSFA().fit(X, y)
+shortfall = model.predict(X) - y  # for a cost frontier: y - model.predict(X)
+variance = model.sigma_v_**2 + model.sigma_u_**2
+location = shortfall * model.sigma_u_**2 / variance
+scale = model.sigma_v_ * model.sigma_u_ / np.sqrt(variance)
+a = location / scale
+
+production = np.exp(scale**2 / 2 - location + log_ndtr(a - scale) - log_ndtr(a))
+cost = np.exp(scale**2 / 2 + location + log_ndtr(a + scale) - log_ndtr(a))
+
+assert np.all(production >= model.efficiency(X, y) - 1e-9)
+assert np.all(cost >= 1.0)
+```
+
+`production` is `E[exp(-u)]` and `cost` is `E[exp(u)]`.
+
 ## Why does a method after fit raise for my columns?
 
 **Cause.** After `fit` on a data frame, later data frames must have the same

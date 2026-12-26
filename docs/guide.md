@@ -155,6 +155,10 @@ np.testing.assert_allclose(y, frontier + v - u)
 A score is an estimate from one noisy observation. Use it to compare groups or to
 find candidates for a closer look, and not as an exact measurement of one firm.
 
+The score is `exp(-E[u])`, with the expected `u` of the firm given its residual.
+Other programs can use another definition, for example `E[exp(-u)]`, see
+[the FAQ](faq.md#why-does-another-program-report-other-efficiencies).
+
 New observations work the same way, with `ParametricSFA` and `NNFrontierSFA`.
 
 ## Choose the frontier and the distribution

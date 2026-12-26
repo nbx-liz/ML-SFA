@@ -35,8 +35,6 @@ dependencies = [
     "pandas>=2.1",
     "scikit-learn>=1.6",
     "scipy>=1.12",
-    "statsmodels>=0.14",
-    "matplotlib>=3.8",
 ]
 
 [project.urls]
@@ -63,6 +61,7 @@ dev = [
     "ipykernel>=6.29",
     "nbclient>=0.10",
     "nbformat>=5.10",
+    "matplotlib>=3.8",
     "torch>=2.2",
     "pymc>=5.24",
     "pymc-bart>=0.10",
@@ -100,7 +99,7 @@ warn_unused_configs = true
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["torch.*", "pymc.*", "pymc_bart.*", "statsmodels.*", "sklearn.*", "scipy.*", "numba.*"]
+module = ["torch.*", "pymc.*", "pymc_bart.*", "sklearn.*", "scipy.*", "numba.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

@@ -111,6 +111,7 @@ for result in results:
 - [Adding a model](https://github.com/nbx-liz/ML-SFA/blob/main/docs/add-model.md): for contributors
 - [Tutorial notebooks](https://github.com/nbx-liz/ML-SFA/blob/main/notebooks/README.md): eight, from a first fit to model comparison
 - [Which model should I use?](https://github.com/nbx-liz/ML-SFA/blob/main/docs/benchmarks.md): comparison on simulated data
+- [Validation](https://github.com/nbx-liz/ML-SFA/blob/main/docs/validation.md): `ParametricSFA` against published results
 - [Changelog](https://github.com/nbx-liz/ML-SFA/blob/main/CHANGELOG.md)
 - [Contributing](https://github.com/nbx-liz/ML-SFA/blob/main/CONTRIBUTING.md)
 - Background notes, partly in Japanese: [survey of ML approaches to SFA](https://github.com/nbx-liz/ML-SFA/blob/main/docs/research/ml_sfa_survey.md) and [design](https://github.com/nbx-liz/ML-SFA/blob/main/BLUEPRINT.md)
