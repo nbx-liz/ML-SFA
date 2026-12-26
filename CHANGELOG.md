@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   model in `docs/`, with tests that keep them true. (#51)
 - Eight tutorial notebooks in `notebooks/` that replace `model_showcase.ipynb`;
   the tests run them. (#51)
+- Tests with Python 3.13 and the newest versions of the dependencies, among them
+  PyMC 6. (#51, #58)
 
 ### Changed
 
@@ -78,9 +80,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `BARTFrontierSFA` works with PyMC 6; `fit` raised `NotImplementedError`. With
-  new PyTorch versions, the gradient of `NNFrontierSFA` was wrong for single
-  values. (#58)
 - `NNFrontierSFA` raised an error for reversed arrays such as `X[::-1]`. (#52)
 - `BARTFrontierSFA` took other data for the training data when they were very
   small, or when `y` was far from zero. (#52)

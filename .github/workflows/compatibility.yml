@@ -21,6 +21,11 @@ jobs:
   lowest:
     name: lowest versions (${{ matrix.extra }})
     runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Only direct dependencies get their lowest version. The date keeps new
+    # releases of the others out; move it when a minimum version is newer.
+    env:
+      UV_EXCLUDE_NEWER: "2026-12-26T00:00:00Z"
     strategy:
       fail-fast: false
       matrix:
@@ -51,6 +56,7 @@ jobs:
   platforms:
     name: core on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -76,6 +82,7 @@ jobs:
       github.event_name != 'pull_request' || github.base_ref == 'main'
       || startsWith(github.head_ref, 'ci/')
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,4 +94,5 @@ jobs:
       - run: uv pip install --upgrade ".[nn,bart]" "pytest>=8.0" nbclient nbformat ipykernel
       - run: uv pip list
       - run: uv run --no-sync python -c "from ml_sfa.models import BARTFrontierSFA, NNFrontierSFA"
+      - run: uv run --no-sync python -c "import ipykernel, nbclient, nbformat"
       - run: uv run --no-sync pytest -q
