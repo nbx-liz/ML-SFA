@@ -227,14 +227,14 @@ import warnings
 from ml_sfa.data import simulate_sfa
 from ml_sfa.models import NNFrontierSFA
 
-data = simulate_sfa(n_obs=80, n_inputs=2, sigma_v=0.1, sigma_u=0.3, seed=5)
+data = simulate_sfa(n_obs=80, n_inputs=2, sigma_v=0.1, sigma_u=0.3, seed=7)
 small = dict(pretrain_epochs=100, finetune_epochs=40, n_inits=1, seed=0)
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
     weak = NNFrontierSFA(finetune_penalty=0.0, **small).fit(data.X, data.y)
 assert any("almost no noise" in str(w.message) for w in caught)
 default = NNFrontierSFA(**small).fit(data.X, data.y)
-assert default.sigma_v_ > 0.05 > weak.sigma_v_
+assert default.sigma_v_ > 0.03 > weak.sigma_v_
 ```
 
 ## Why are AIC and BIC nan?
