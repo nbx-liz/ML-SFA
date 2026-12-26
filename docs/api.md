@@ -312,6 +312,10 @@ Methods:
   estimates, and the largest one for cost. With variable returns, it does not
   exist if an input is below those of all combinations of the training data (for
   cost: an output above them). The result is then `nan`, with a warning.
+  Rows of the training data get their fitted values if their inputs agree to
+  within 1e-7, as after a conversion to `float32`. If you round inputs more, for
+  example in a file, rows at the edge of the data can get `nan`. Round them before
+  `fit` instead.
 - `efficiency` and `get_inefficiency` use the conditional mean of `u`, as
   `ParametricSFA` does, and are `nan` where `predict` is.
 - `log_likelihood` and, in `summary`, AIC and BIC are `nan`. `n_params` counts the
