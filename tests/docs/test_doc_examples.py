@@ -12,19 +12,17 @@ import pytest
 from ._markdown import (
     EXTRAS,
     ROOT,
-    RUN,
     Block,
     fence_problems,
     run_block,
     run_page,
+    runs,
     split,
 )
 
 PAGES = sorted((ROOT / "docs").glob("*.md"))
 WITH_EXAMPLES = [
-    page
-    for page in PAGES
-    if any(b.kind == RUN for b in split(page.read_text(encoding="utf-8"))[0])
+    page for page in PAGES if any(map(runs, split(page.read_text(encoding="utf-8"))[0]))
 ]
 EXTRAS_BLOCKS = [
     (page, block)

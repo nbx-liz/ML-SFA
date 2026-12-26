@@ -51,6 +51,7 @@ _LOG_2PI = float(np.log(2.0 * np.pi))
 # Clipping bounds for numerical stability
 _MIN_SIGMA = 1e-8
 _MU_RATIO_STARTS = (0.0, 1.0, -1.0)
+_FRONTIERS = ("cobb-douglas", "translog")
 # Share of the residual variance that a second starting point gives to the
 # noise. Much smaller shares find higher maxima at a sigma_v of almost zero. In
 # small samples these are artefacts, with twice the error of the efficiencies.
@@ -541,6 +542,22 @@ class ParametricSFA(BaseSFAEstimator):
         estimates = np.concatenate([beta, log_sigmas + np.log(scale), params[k + 2 :]])
         return estimates, -float(result.fun) - n * float(np.log(scale))
 
+    def _n_params(self, n_coef: int) -> int:
+        """Number of parameters: the coefficients, the scales and ``mu``."""
+        return n_coef + (3 if self.inefficiency == "truncated-normal" else 2)
+
+    def _inefficiency(self, X: FloatArray, y: FloatArray) -> FloatArray:
+        """JLMS estimates of ``u`` for data that are already checked."""
+        epsilon = self._compute_epsilon(X, y)
+        dist = self._get_distribution()
+        # epsilon = y - f.
+        # Production: epsilon = v - u → pass epsilon directly to JLMS.
+        # Cost: epsilon = v + u → negate so conditional_mean sees -(v+u)
+        #   which mimics the production convention.
+        if self.cost:
+            return dist.conditional_mean(-epsilon, self.sigma_v_, self.sigma_u_)
+        return dist.conditional_mean(epsilon, self.sigma_v_, self.sigma_u_)
+
     # -- public interface ---------------------------------------------------
 
     def fit(self, X: FloatArray, y: FloatArray) -> Self:
@@ -552,16 +569,39 @@ class ParametricSFA(BaseSFAEstimator):
             Input matrix of shape ``(n_samples, n_features)`` with positive
             values (will be log-transformed internally).
         y : FloatArray
-            Observed output of shape ``(n_samples,)``.
+            Logarithm of the output, or of the cost with ``cost=True``, of shape
+            ``(n_samples,)``.
 
         Returns
         -------
         Self
             The fitted estimator.
+
+        Raises
+        ------
+        ValueError
+            For an unknown ``frontier``, or data that cannot be used.
+
+        Warns
+        -----
+        UserWarning
+            If there are not more observations than parameters.
         """
+        if not (isinstance(self.frontier, str) and self.frontier in _FRONTIERS):
+            allowed = " or ".join(map(repr, _FRONTIERS))
+            msg = f"frontier must be {allowed}, got {self.frontier!r}."
+            raise ValueError(msg)
         X_val, y_val = self._validate_data(X, y)
         Z = build_design_matrix(X_val, self.frontier)
         n_obs = X_val.shape[0]
+        n_params = self._n_params(Z.shape[1])
+        if n_obs <= n_params:
+            msg = (
+                f"The model has {n_params} parameters but only {n_obs} observations, "
+                "so the estimates and efficiencies are not meaningful. Use more "
+                "observations than parameters, or a simpler model."
+            )
+            warnings.warn(msg, UserWarning, stacklevel=2)
 
         params, self.log_likelihood_ = self._estimate(Z, y_val)
         k = Z.shape[1]
@@ -595,7 +635,7 @@ class ParametricSFA(BaseSFAEstimator):
         self._mu_estimated = self.inefficiency == "truncated-normal"
 
         # Precompute mean efficiency for summary
-        te = self.efficiency(X_val, y_val)
+        te = np.exp(-self._inefficiency(X_val, y_val))
         self._mean_efficiency = float(np.mean(te))
 
         return self
@@ -613,9 +653,7 @@ class ParametricSFA(BaseSFAEstimator):
         FloatArray
             Predicted frontier values ``Z @ coef_``.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        Z = build_design_matrix(X_arr, self.frontier)
+        Z = build_design_matrix(self._check_X(X), self.frontier)
         prediction: FloatArray = Z @ self.coef_
         return prediction
 
@@ -655,20 +693,7 @@ class ParametricSFA(BaseSFAEstimator):
         FloatArray
             Non-negative inefficiency estimates.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
-
-        epsilon = self._compute_epsilon(X_arr, y_arr)
-
-        dist = self._get_distribution()
-        # epsilon = y - f.
-        # Production: epsilon = v - u → pass epsilon directly to JLMS.
-        # Cost: epsilon = v + u → negate so conditional_mean sees -(v+u)
-        #   which mimics the production convention.
-        if self.cost:
-            return dist.conditional_mean(-epsilon, self.sigma_v_, self.sigma_u_)
-        return dist.conditional_mean(epsilon, self.sigma_v_, self.sigma_u_)
+        return self._inefficiency(*self._check_X_y(X, y))
 
     def get_noise(self, X: FloatArray, y: FloatArray) -> FloatArray:
         """Estimate the symmetric noise component ``v_hat``.
@@ -688,12 +713,9 @@ class ParametricSFA(BaseSFAEstimator):
         FloatArray
             Estimated noise values.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
-
+        X_arr, y_arr = self._check_X_y(X, y)
         epsilon = self._compute_epsilon(X_arr, y_arr)
-        u_hat = self.get_inefficiency(X_arr, y_arr)
+        u_hat = self._inefficiency(X_arr, y_arr)
 
         if self.cost:
             return epsilon - u_hat
@@ -786,9 +808,7 @@ class ParametricSFA(BaseSFAEstimator):
         """
         self._check_fitted()
 
-        n_params = len(self.coef_) + 2  # betas + sigma_v + sigma_u
-        if self.inefficiency == "truncated-normal":
-            n_params += 1  # mu
+        n_params = self._n_params(len(self.coef_))
         n_obs = self._n_obs
         ll = self.log_likelihood_
 

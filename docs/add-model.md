@@ -41,9 +41,10 @@ The classes in `ml_sfa.utils.distributions` expect the production sign, so pass
   in `fit` and raise `ValueError` for unsupported ones; never ignore one.
 - Validate with `self._validate_data(X, y)` in `fit`. It sets `n_features_in_`
   and, for data frames, `feature_names_in_`.
-- In later methods, call `self._check_fitted()` and validate with
-  `validate_data(self, X, reset=False, ...)`, which also checks the number and the
-  names of the columns.
+- In later methods, validate with `self._check_X(X)` or `self._check_X_y(X, y)`.
+  They check that the model is fitted, the number and the names of the columns,
+  finite values and the length of `y`. Check once per public method: arrays that
+  come out of a check have no column names, and scikit-learn would warn.
 - Fitted attributes end in `_`. Set `is_fitted_ = True`.
 - Report `nan` for AIC and BIC if they are not defined.
 - Warn (`UserWarning`) when a result should not be trusted.
@@ -61,7 +62,6 @@ from typing import Self
 
 import numpy as np
 from scipy.special import log_ndtr
-from sklearn.utils.validation import validate_data
 
 from ml_sfa.models import BaseSFAEstimator, SFASummary
 from ml_sfa.utils.distributions import HalfNormal
@@ -102,27 +102,29 @@ class MomentsSFA(BaseSFAEstimator):
         )
         self._n_obs = len(y_array)
         self.is_fitted_ = True
-        # Pass X as given: a data frame keeps its column names.
-        self._mean_efficiency = float(np.mean(self.efficiency(X, y)))
+        u_hat = self._inefficiency(X_array, y_array)
+        self._mean_efficiency = float(np.mean(np.exp(-u_hat)))
         return self
 
-    def predict(self, X: np.ndarray) -> np.ndarray:
-        self._check_fitted()
-        X = validate_data(self, X, reset=False, dtype="float64")
-        return self._design(X) @ self.coef_
-
-    def get_inefficiency(self, X: np.ndarray, y: np.ndarray) -> np.ndarray:
-        eps = np.asarray(y, dtype=float) - self.predict(X)
+    def _inefficiency(self, X: np.ndarray, y: np.ndarray) -> np.ndarray:
+        eps = y - self._design(X) @ self.coef_
         if self.cost:
             eps = -eps
         return HalfNormal().conditional_mean(eps, self.sigma_v_, self.sigma_u_)
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        return self._design(self._check_X(X)) @ self.coef_
+
+    def get_inefficiency(self, X: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return self._inefficiency(*self._check_X_y(X, y))
 
     def efficiency(self, X: np.ndarray, y: np.ndarray) -> np.ndarray:
         return np.exp(-self.get_inefficiency(X, y))
 
     def get_noise(self, X: np.ndarray, y: np.ndarray) -> np.ndarray:
-        eps = np.asarray(y, dtype=float) - self.predict(X)
-        u_hat = self.get_inefficiency(X, y)
+        X, y = self._check_X_y(X, y)
+        eps = y - self._design(X) @ self.coef_
+        u_hat = self._inefficiency(X, y)
         return eps - u_hat if self.cost else eps + u_hat
 
     def log_likelihood(self) -> float:

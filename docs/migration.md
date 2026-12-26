@@ -13,6 +13,9 @@ of the two versions in one analysis.
 | `KernelSFA(bandwidth=<number>)` | the number is now in units of `ln X` | choose it again, or remove it |
 | `KernelSFA` with `X` of zero or below | raises `ValueError` | use positive inputs |
 | `KernelSFA(inefficiency=..., kernel=...)` with another value than the default | raises `ValueError`; v0.1.0 accepted and ignored it | remove the argument |
+| `ParametricSFA(frontier=...)` with another value than `"cobb-douglas"` or `"translog"` | raises `ValueError`; v0.1.0 fitted a translog | correct the value |
+| `predict`, `efficiency` and other methods with other columns than in `fit`, or with missing values | raise `ValueError`; v0.1.0 could return wrong numbers | pass the columns of `fit`, in the same order |
+| scikit-learn 1.4 or 1.5 | not supported | install 1.6 or later |
 | `BARTFrontierSFA(inefficiency="truncated-normal")` | raises `ValueError` | use `"half-normal"` or `"exponential"` |
 | `credible_interval` on new data | raises `NotImplementedError` | use it on the training data |
 | AIC or BIC of `KernelSFA` or `BARTFrontierSFA` | now `nan` | compare models by [simulation](guide.md#compare-models-by-simulation) |

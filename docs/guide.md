@@ -54,14 +54,12 @@ model = ParametricSFA(frontier="cobb-douglas").fit(X, y)
 assert model.coef_names_ == ["const", "ln_labour", "ln_capital"]
 ```
 
-**Keep the order of the columns.** `predict`, `efficiency` and the other methods
-match columns by position, not by name. Reordered columns give different numbers
-without an error:
+**Keep the columns of `fit`.** After a `fit` on a data frame, `predict`,
+`efficiency` and the other methods need the same column names in the same order.
+Other columns raise an error:
 
-```python
-same = model.efficiency(X, y)
-swapped = model.efficiency(X[["capital", "labour"]], y)
-assert not np.allclose(same, swapped)
+```python raises ValueError
+model.efficiency(X[["capital", "labour"]], y)
 ```
 
 ## Fit and read the results
@@ -166,9 +164,6 @@ New observations work the same way, with `ParametricSFA` and `NNFrontierSFA`.
 | `frontier` | `"cobb-douglas"`, `"translog"` | `"translog"`, see [which model](benchmarks.md) |
 | `inefficiency` | `"half-normal"`, `"exponential"`, `"truncated-normal"` | `"half-normal"` |
 
-Write `frontier` exactly: it is not checked, and any other string than
-`"cobb-douglas"` fits a translog.
-
 Compare fits on the same data with AIC or BIC (lower is better):
 
 ```python
@@ -234,17 +229,17 @@ usually finds none.
 | have not converged (`BARTFrontierSFA`) | MCMC chains disagree | raise `n_tune` and `n_draws` |
 | single chain (`BARTFrontierSFA`) | convergence cannot be checked | use `n_chains` of 2 or more |
 
-`ParametricSFA.fit` itself does not warn, so call `coef_table()` and
-`inefficiency_test()` after it. It also does not check that there are enough
-observations: with fewer rows than parameters it still returns numbers.
+`ParametricSFA.fit` warns only if there are not more observations than
+parameters, so call `coef_table()` and `inefficiency_test()` after it.
 
 ### mu at its limit
 
 When `mu_ / sigma_u_` reaches its lower limit of -10, the truncated normal is
 close to an exponential distribution. This is often a sign that inefficiency
 is exponential, and then a half-normal fit gives efficiencies that are too low.
-Fit both simpler distributions and use the one with the lower AIC. If the values
-are close, the data do not decide: report both.
+Fit both simpler distributions. At this limit the exponential nearly always has
+the lower AIC, so look at the size of the difference: below about 4, the data do
+not decide, and you should report both.
 
 ```python
 skewed = simulate_sfa(

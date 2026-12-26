@@ -1561,7 +1561,7 @@ requires-dist = [
     { name = "pandas", specifier = ">=2.1" },
     { name = "pymc", marker = "extra == 'bart'", specifier = ">=5.10" },
     { name = "pymc-bart", marker = "extra == 'bart'", specifier = ">=0.6" },
-    { name = "scikit-learn", specifier = ">=1.4" },
+    { name = "scikit-learn", specifier = ">=1.6" },
     { name = "scipy", specifier = ">=1.12" },
     { name = "statsmodels", specifier = ">=0.14" },
     { name = "torch", marker = "extra == 'nn'", specifier = ">=2.2" },
