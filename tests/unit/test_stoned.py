@@ -243,7 +243,7 @@ def test_repeated_and_tied_inputs(cost: bool, returns: str) -> None:
             assert np.all(np.isfinite(fitted))
 
 
-@pytest.mark.parametrize("jitter", [1e-9, 1e-7, 3e-5, 1e-4])
+@pytest.mark.parametrize("jitter", [1e-9, 1e-7, 3e-6, 3e-5, 1e-4])
 @pytest.mark.parametrize("cost", [False, True])
 def test_almost_equal_inputs_have_one_frontier(cost: bool, jitter: float) -> None:
     """A row has the same frontier alone and with all other rows (#80)."""
@@ -260,6 +260,9 @@ def test_almost_equal_inputs_have_one_frontier(cost: bool, jitter: float) -> Non
         expected = model.predict(X)
         np.testing.assert_array_equal(model.predict(X[:59]), expected[:59])
         np.testing.assert_array_equal(model.predict(X[::-1]), expected[::-1])
+        # Only almost equal rows change places.
+        swapped = np.arange(60).reshape(15, 4)[:, ::-1].ravel()
+        np.testing.assert_array_equal(model.predict(X[swapped]), expected[swapped])
 
 
 @pytest.mark.parametrize("cost", [False, True])

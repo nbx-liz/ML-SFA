@@ -92,10 +92,22 @@ class StoNED(BaseSFAEstimator):
     def _predict(self, X: FloatArray) -> FloatArray:
         """``predict`` for inputs that are already checked."""
         _check_positive(X)
-        if same_inputs(X, self._X_fit):
+        # Training rows keep their fitted values. Where the frontier is steep, the
+        # tolerance of the solver would change them.
+        rows = map(tuple, self._X_fit.tolist())
+        fitted = dict(zip(rows, self._frontier_fit.tolist(), strict=True))
+        frontier = np.array([fitted.get(tuple(x), np.nan) for x in X.tolist()])
+        new = np.isnan(frontier)
+        if not new.any():
+            return frontier
+        if same_inputs(X, self._X_fit):  # apart from rounding
             return self._frontier_fit.copy()
-        frontier = envelope(
-            X, self._X_fit, self._frontier_fit, cost=self.cost, constant=self._constant
+        frontier[new] = envelope(
+            X[new],
+            self._X_fit,
+            self._frontier_fit,
+            cost=self.cost,
+            constant=self._constant,
         )
         n_undefined = int(np.isnan(frontier).sum())
         if n_undefined:
