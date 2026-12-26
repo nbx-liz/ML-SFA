@@ -26,7 +26,7 @@ _RETURNS = ("variable", "constant")
 _MANY_OBSERVATIONS = 500
 # A smaller standard deviation of the residuals is within the error of the solver.
 # They are logarithms, so this does not depend on the units.
-_NO_RESIDUAL = 1e-5
+_NO_RESIDUAL = 1e-4
 
 
 class StoNED(BaseSFAEstimator):

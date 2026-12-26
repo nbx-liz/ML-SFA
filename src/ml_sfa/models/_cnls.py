@@ -27,7 +27,16 @@ _MAX_STEPS = 50
 _TOLERANCE = 1e-6
 # Smallest relative change of the sum of squares that counts as progress.
 _MIN_CHANGE = 1e-8
+# The same per observation, for data that a frontier fits (almost) exactly.
+_MIN_CHANGE_PER_ROW = 1e-14
 _CUTS_PER_ROW = 3
+# Settings of the solver, tried in this order. The data are already scaled, and
+# scaling them again can stop the solver early, for example with one input and
+# constant returns, or with equal inputs. Shorter steps are slower but safer.
+_SETTINGS = (
+    {"equilibrate_enable": False},
+    {"max_step_fraction": 0.9, "static_regularization_constant": 1e-10},
+)
 
 
 class ConvergenceError(RuntimeError):
@@ -77,22 +86,20 @@ def _solve(
         (len(slopes), n * k),
     )
     G = sparse.vstack([order, increasing]).tocsc()
-    settings = clarabel.DefaultSettings()
-    settings.verbose = False
-    settings.max_threads = 1
-    solution = clarabel.DefaultSolver(
-        sparse.triu(2.0 * (A.T @ A)).tocsc(),
-        -2.0 * (A.T @ target),
-        G,
-        np.zeros(G.shape[0]),
-        [clarabel.NonnegativeConeT(G.shape[0])],
-        settings,
-    ).solve()
-    if str(solution.status) not in {"Solved", "AlmostSolved"}:
-        msg = f"The quadratic programme was not solved: {solution.status}."
-        raise ConvergenceError(msg)
-    result: FloatArray = np.array(solution.x).reshape(n, k)
-    return result
+    P, q = sparse.triu(2.0 * (A.T @ A)).tocsc(), -2.0 * (A.T @ target)
+    limits, cones = np.zeros(G.shape[0]), [clarabel.NonnegativeConeT(G.shape[0])]
+    for options in _SETTINGS:
+        settings = clarabel.DefaultSettings()
+        settings.verbose = False
+        settings.max_threads = 1
+        for name, value in options.items():
+            setattr(settings, name, value)
+        solution = clarabel.DefaultSolver(P, q, G, limits, cones, settings).solve()
+        if str(solution.status) in {"Solved", "AlmostSolved"}:
+            result: FloatArray = np.array(solution.x).reshape(n, k)
+            return result
+    msg = f"The quadratic programme was not solved: {solution.status}."
+    raise ConvergenceError(msg)
 
 
 def shape_constrained_regression(
@@ -125,21 +132,29 @@ def shape_constrained_regression(
     X = X / X.mean(axis=0)
     shift = float(np.mean(y))
     y = y - shift
+    # Rows with the same inputs have the same value. One weighted row for them gives
+    # the same fit with fewer constraints.
+    X, group, count = np.unique(X, axis=0, return_inverse=True, return_counts=True)
+    group = group.reshape(-1)
+    mean = np.bincount(group, y) / count
+    within = float(np.sum((y - mean[group]) ** 2))
+    root = np.sqrt(count)
     n, p = X.shape
     Z = _planes(X, constant)
     distance = ((X[:, None] - X[None]) ** 2).sum(axis=-1)
     near = np.argsort(distance, axis=1, kind="stable")[:, : 2 * p + 3]
     pairs = {(i, int(h)) for i in range(n) for h in near[i] if h != i}
 
-    phi = np.ones(n) if start is None else np.exp(start - shift)
+    phi = np.ones(n)
+    if start is not None:
+        phi = np.exp(np.bincount(group, start - shift) / count)
     loss = np.inf
-    floor = n * (100.0 * np.finfo(float).eps * (1.0 + float(np.max(np.abs(y))))) ** 2
     for _ in range(_MAX_STEPS):
         # Near phi, ln t is close to ln phi + t / phi - 1.
-        target = y - np.log(phi) + 1.0
+        target = root * (mean - np.log(phi) + 1.0)
         while True:
             listed = np.array(sorted(pairs), dtype=np.intp).reshape(-1, 2)
-            coef = _solve(Z, Z.shape[1] - p, 1.0 / phi, target, listed, sign)
+            coef = _solve(Z, Z.shape[1] - p, root / phi, target, listed, sign)
             values = Z @ coef.T  # [i, h]: plane of h at the inputs of i
             own = np.diag(values).copy()
             size = np.maximum(np.abs(own), 1e-9)[:, None]
@@ -158,7 +173,7 @@ def shape_constrained_regression(
         while step > 1e-6:
             trial = phi + step * (own - phi)
             if np.all(trial > 0.0):
-                value = float(np.sum((y - np.log(trial)) ** 2))
+                value = within + float(np.sum(count * (mean - np.log(trial)) ** 2))
                 if value < loss:
                     break
             step /= 2.0
@@ -166,12 +181,12 @@ def shape_constrained_regression(
             break  # no step improves the fit
         change = loss - value
         phi, loss = trial, value
-        if change <= _MIN_CHANGE * value or loss <= floor:
+        if change <= _MIN_CHANGE * value + _MIN_CHANGE_PER_ROW * len(y):
             break
     else:
         msg = f"The regression did not converge in {_MAX_STEPS} steps."
         raise ConvergenceError(msg)
-    return np.log(phi) + shift
+    return np.log(phi)[group] + shift
 
 
 def envelope(

@@ -56,10 +56,10 @@ before the shift by the mean inefficiency.
 
 | Quantity | pyStoNED | ML-SFA |
 |---|---|---|
-| residual, firm 1 | 0.037954 | 0.037942 |
-| residual, firm 2 | 0.030100 | 0.030104 |
-| residual, firm 89 | 0.048602 | 0.048598 |
-| mean inefficiency, quasi-likelihood | 0.057762 | 0.057796 |
+| residual, firm 1 | 0.037954 | 0.037945 |
+| residual, firm 2 | 0.030100 | 0.030112 |
+| residual, firm 89 | 0.048602 | 0.048606 |
+| mean inefficiency, quasi-likelihood | 0.057762 | 0.057839 |
 
 The paper also gives a mean inefficiency of 0.0286 with the method of moments.
 ML-SFA reports 0, with a warning, because the residuals are skewed in the wrong

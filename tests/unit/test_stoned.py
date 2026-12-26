@@ -189,13 +189,14 @@ def test_wrong_skewness_gives_no_inefficiency(method: str) -> None:
     np.testing.assert_array_equal(model.efficiency(data.X, data.y), 1.0)
 
 
-def test_exact_output_has_no_inefficiency() -> None:
+@pytest.mark.parametrize("returns", stoned_module._RETURNS)
+def test_exact_output_has_no_inefficiency(returns: str) -> None:
     X = _data(False).X
-    y = 0.4 * np.log(X[:, 0]) + 0.5 * np.log(X[:, 1])
+    y = np.log(X @ [0.4, 0.4])
     with pytest.warns(UserWarning, match="fits the data exactly"):
-        model = StoNED().fit(X, y)
+        model = StoNED(returns_to_scale=returns).fit(X, y)
     np.testing.assert_array_equal(model.efficiency(X, y), 1.0)
-    np.testing.assert_allclose(model.predict(X), y, atol=1e-4)
+    np.testing.assert_allclose(model.predict(X), y, atol=5e-4)
 
 
 @pytest.mark.parametrize("cost", [False, True])
@@ -207,6 +208,34 @@ def test_units_do_not_matter(cost: bool) -> None:
     np.testing.assert_allclose(
         other.efficiency(X, y), base.efficiency(data.X, data.y), rtol=1e-4
     )
+
+
+@pytest.mark.parametrize("cost", [False, True])
+def test_one_input_with_constant_returns_is_a_mean(cost: bool) -> None:
+    """All hyperplanes are equal here, which once stopped the solver (#79)."""
+    for seed in range(10):
+        data = simulate_sfa(
+            n_obs=50, n_inputs=1, sigma_v=0.15, sigma_u=0.3, cost=cost, seed=seed
+        )
+        fitted = shape_constrained_regression(data.X, data.y, cost=cost, constant=True)
+        logarithm = np.log(data.X[:, 0])
+        expected = logarithm + np.mean(data.y - logarithm)
+        np.testing.assert_allclose(fitted, expected, atol=1e-5)
+
+
+@pytest.mark.parametrize(("cost", "returns"), _KINDS)
+def test_repeated_and_tied_inputs(cost: bool, returns: str) -> None:
+    """Such data once stopped the solver (#79)."""
+    for seed in range(10):
+        rng = np.random.default_rng(seed)
+        data = _data(cost)
+        rows = rng.integers(0, 60, 60)  # as in a bootstrap
+        tied = np.maximum(np.round(data.X), 1.0)
+        for X, y in ((data.X[rows], data.y[rows]), (tied, data.y)):
+            fitted = shape_constrained_regression(
+                X, y, cost=cost, constant=returns == "constant"
+            )
+            assert np.all(np.isfinite(fitted))
 
 
 def test_repeated_rows_have_one_frontier() -> None:

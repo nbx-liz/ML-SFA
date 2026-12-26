@@ -358,7 +358,7 @@ assert "not defined for 1 of 1 rows" in str(caught[0].message)
 
 It has the same warnings as `CorrectedOLS` when the residuals leave no
 inefficiency or no noise. Above 500 observations it warns that the fit takes long:
-a fit with 1000 observations took 3 minutes.
+a fit with 1000 observations took 3 to 5 minutes.
 
 ### NNFrontierSFA
 

@@ -20,7 +20,7 @@ The numbers below come from the tables at the end of this page, except where a s
 - **Cobb-Douglas is slightly better when it is true,** with up to 3% less error than translog. It has 28% more error in the nonlinear and 48% more in the saturating scenario with little noise.
 - **`CorrectedOLS` with a distribution ("OLS + moments") is about as accurate as maximum likelihood** for the same translog frontier: with sigma_u of at least 0.15, its ratio to translog is 0.95 to 1.07. Among these scenarios it is weakest with little noise (sigma_v=0.05), where it finds no noise at all in 10 of 80 fits; maximum likelihood does so in 2.
 - **`CorrectedOLS` without noise ("OLS + largest residual") is far off:** its error is 1.8 to 3.9 times that of translog with sigma_u of at least 0.15, and grows with the number of observations. It ranks the firms as well as translog, so only the order of the firms is usable.
-- **`StoNED` is slightly better than translog with 100 observations and slightly worse with 300.** With n=100 its ratio to translog is 0.92 to 0.98, and it is better in 12 or 13 of 20 data sets. With n=300, sigma_v of at least 0.15 and sigma_u of at least 0.15, the ratio is 1.00 to 1.02. It gets slow with larger samples: single fits took 26 seconds with 500 observations and 3 minutes with 1000.
+- **`StoNED` is slightly better than translog with 100 observations and slightly worse with 300.** With n=100 its ratio to translog is 0.92 to 0.98, and it is better in 12 or 13 of 20 data sets. With n=300, sigma_v of at least 0.15 and sigma_u of at least 0.15, the ratio is 1.00 to 1.02. It gets slow with larger samples: single fits took about half a minute with 500 observations and 3 to 5 minutes with 1000.
 - **With little noise, `StoNED` has 14 to 17% more error than translog for the three frontiers that have its shape,** and finds no noise at all in 15 of 60 fits. For the nonlinear frontier, which does not have this shape, it has 5% less.
 - **`NNFrontierSFA` is close to translog where there is clear inefficiency, and better for the nonlinear frontier.** In the nonlinear scenarios it beats translog in 15 of 20 data sets with little noise and in 17 of 20 with n=1000, where the gain is only 3%. In all scenarios with sigma_u of at least 0.15, its ratio to translog is at most 1.04. The price is a fit time of 5 to 70 seconds and coefficients that cannot be interpreted.
 - **`NNFrontierSFA` can miss the noise in small samples or with little noise:** in 12 of 80 fits with n=100 and in 13 of 80 with sigma_v=0.05, its sigma_v is near 0. It then counts every deviation from the frontier as inefficiency, and `fit` warns. A larger `finetune_penalty` may help. Choosing it by cross-validation did not: on 54 other data sets the error of the efficiency was the same as with the default (0.087), for about 15 times the fit time ([#43](https://github.com/nbx-liz/ML-SFA/issues/43)).
@@ -365,7 +365,7 @@ Seconds of the fastest fit on one processor core. Other programs were running, s
 | OLS + largest residual | 0.0002 | 0.0002 | 0.0003 |
 | Kernel | 0.2 | 0.7 | 6 |
 | NN | 5 | 6 | 14 |
-| StoNED | 0.2 | 3 | - |
+| StoNED | 0.3 | 5 | - |
 | BART | - | 242 | - |
 
 ### Kernel: local fits without noise
