@@ -17,11 +17,11 @@ all outputs are stored, so you can read them without running anything.
 The run times are for one processor core. Notebooks 6 and 7 use reduced
 settings to stay short, and say what the defaults are.
 
-To run them, install the package with the extras you need and a notebook
-program, for example:
+To run them, install the package with the extras you need, Matplotlib and a
+notebook program, for example:
 
 ```bash
-pip install "ml-sfa[nn,bart]" jupyterlab
+pip install "ml-sfa[nn,bart]" matplotlib jupyterlab
 ```
 
 See also the [user guide](../docs/guide.md), the [FAQ](../docs/faq.md) and
