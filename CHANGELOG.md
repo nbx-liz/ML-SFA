@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it is above 1.05, or when a single chain does not allow the check. (#39)
 - A user guide, API reference, FAQ, migration notes and a page on adding a
   model in `docs/`, with tests that keep them true. (#51)
+- Eight tutorial notebooks in `notebooks/` that replace `model_showcase.ipynb`;
+  the tests run them. (#51)
 
 ### Changed
 
