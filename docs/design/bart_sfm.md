@@ -230,18 +230,18 @@ import numpy as np
 
 with pm.Model() as bart_sfa:
     # --- 分散パラメータの事前分布 ---
-    sigma_v = pm.HalfNormal('sigma_v', sigma=1.0)
-    sigma_u = pm.HalfNormal('sigma_u', sigma=1.0)
+    sigma_v = pm.HalfNormal("sigma_v", sigma=1.0)
+    sigma_u = pm.HalfNormal("sigma_u", sigma=1.0)
 
     # --- フロンティア (BART) ---
     # X: (n, p) 入力, Y: (n,) 産出
-    mu = pmb.BART('mu', X=X_train, Y=Y_train, m=50)
+    mu = pmb.BART("mu", X=X_train, Y=Y_train, m=50)
 
     # --- 潜在非効率性 ---
-    u = pm.HalfNormal('u', sigma=sigma_u, shape=n)
+    u = pm.HalfNormal("u", sigma=sigma_u, shape=n)
 
     # --- 観測モデル ---
-    y_obs = pm.Normal('y_obs', mu=mu - u, sigma=sigma_v, observed=Y_train)
+    y_obs = pm.Normal("y_obs", mu=mu - u, sigma=sigma_v, observed=Y_train)
 ```
 
 ### 5.2 代替: 周辺尤度アプローチ
@@ -252,10 +252,10 @@ with pm.Model() as bart_sfa:
 import pytensor.tensor as pt
 
 with pm.Model() as bart_sfa_marginal:
-    sigma_v = pm.HalfNormal('sigma_v', sigma=1.0)
-    sigma_u = pm.HalfNormal('sigma_u', sigma=1.0)
+    sigma_v = pm.HalfNormal("sigma_v", sigma=1.0)
+    sigma_u = pm.HalfNormal("sigma_u", sigma=1.0)
 
-    mu = pmb.BART('mu', X=X_train, Y=Y_train, m=50)
+    mu = pmb.BART("mu", X=X_train, Y=Y_train, m=50)
 
     sigma = pt.sqrt(sigma_v**2 + sigma_u**2)
     lam = sigma_u / sigma_v
@@ -263,11 +263,12 @@ with pm.Model() as bart_sfa_marginal:
 
     # SFA 合成誤差の対数密度
     log_lik = (
-        pt.log(2) - pt.log(sigma)
+        pt.log(2)
+        - pt.log(sigma)
         + pm.logp(pm.Normal.dist(), eps / sigma)
         + pm.logcdf(pm.Normal.dist(), -eps * lam / sigma)
     )
-    pm.Potential('sfa_likelihood', log_lik.sum())
+    pm.Potential("sfa_likelihood", log_lik.sum())
 ```
 
 周辺尤度の利点: 潜在変数が n 個減り、サンプリング効率向上。
@@ -278,17 +279,17 @@ with pm.Model() as bart_sfa_marginal:
 **データ拡張アプローチ (5.1):**
 ```python
 trace = pm.sample(2000, tune=1000)
-u_posterior = trace.posterior['u']                    # (chains, draws, n)
-te_posterior = np.exp(-u_posterior)                   # TE の事後分布
-te_mean = te_posterior.mean(dim=('chain', 'draw'))   # 事後平均
+u_posterior = trace.posterior["u"]  # (chains, draws, n)
+te_posterior = np.exp(-u_posterior)  # TE の事後分布
+te_mean = te_posterior.mean(dim=("chain", "draw"))  # 事後平均
 ```
 
 **周辺尤度アプローチ (5.2):**
 各事後サンプルで JLMS:
 ```python
 for draw in posterior_draws:
-    sigma_v_s, sigma_u_s = draw['sigma_v'], draw['sigma_u']
-    mu_s = draw['mu']
+    sigma_v_s, sigma_u_s = draw["sigma_v"], draw["sigma_u"]
+    mu_s = draw["mu"]
     eps_s = Y - mu_s
     sigma_sq = sigma_v_s**2 + sigma_u_s**2
     mu_star = -eps_s * sigma_u_s**2 / sigma_sq

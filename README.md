@@ -40,7 +40,9 @@ model.fit(data.X, data.y)
 efficiency = model.efficiency(data.X, data.y)  # one value in (0, 1] per firm
 summary = model.summary()
 print(f"mean efficiency: {summary.mean_efficiency:.3f}")
-print(f"noise sigma_v={summary.sigma_v:.3f}, inefficiency sigma_u={summary.sigma_u:.3f}")
+print(
+    f"noise sigma_v={summary.sigma_v:.3f}, inefficiency sigma_u={summary.sigma_u:.3f}"
+)
 
 print(model.coef_table())  # estimates, standard errors, p values, 95% intervals
 print(model.inefficiency_test())  # small p value: the data show inefficiency

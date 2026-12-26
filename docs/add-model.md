@@ -146,7 +146,6 @@ class MomentsSFA(BaseSFAEstimator):
             frontier_type="cobb-douglas",
             inefficiency_dist="half-normal",
         )
-
 ```
 
 ## Export the model
@@ -193,9 +192,7 @@ from ml_sfa.evaluation import compare_models
 from ml_sfa.models import ParametricSFA
 
 data = simulate_sfa(n_obs=1000, n_inputs=2, sigma_v=0.1, sigma_u=0.3, seed=0)
-results = compare_models(
-    {"Moments": MomentsSFA(), "Baseline": ParametricSFA()}, data
-)
+results = compare_models({"Moments": MomentsSFA(), "Baseline": ParametricSFA()}, data)
 assert results[0].rmse_te < 1.2 * results[1].rmse_te
 
 costs = simulate_sfa(n_obs=1000, n_inputs=2, sigma_u=0.3, seed=0, cost=True)
