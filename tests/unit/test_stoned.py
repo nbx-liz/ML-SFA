@@ -8,7 +8,7 @@ import warnings
 
 import numpy as np
 import pytest
-from scipy.optimize import minimize
+from scipy.optimize import linprog, minimize
 from scipy.stats import norm
 from sklearn.base import clone
 from sklearn.model_selection import cross_val_score
@@ -21,6 +21,7 @@ from ml_sfa.models._moments import moment_estimates, quasi_likelihood_estimates
 pytest.importorskip("clarabel")
 
 from ml_sfa.models import StoNED  # noqa: E402
+from ml_sfa.models import _cnls as cnls_module  # noqa: E402
 from ml_sfa.models import stoned as stoned_module  # noqa: E402
 from ml_sfa.models._cnls import shape_constrained_regression  # noqa: E402
 
@@ -242,7 +243,7 @@ def test_repeated_and_tied_inputs(cost: bool, returns: str) -> None:
             assert np.all(np.isfinite(fitted))
 
 
-@pytest.mark.parametrize("jitter", [3e-5, 1e-4])
+@pytest.mark.parametrize("jitter", [1e-9, 1e-7, 3e-5, 1e-4])
 @pytest.mark.parametrize("cost", [False, True])
 def test_almost_equal_inputs_have_one_frontier(cost: bool, jitter: float) -> None:
     """A row has the same frontier alone and with all other rows (#80)."""
@@ -256,9 +257,36 @@ def test_almost_equal_inputs_have_one_frontier(cost: bool, jitter: float) -> Non
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # some samples have a wrong skewness
             model = StoNED(cost=cost).fit(X, y)
-        # Without the last row, the rows are not recognised as the training data.
-        expected = model.predict(X)[:59]
-        np.testing.assert_allclose(model.predict(X[:59]), expected, atol=1e-5)
+        expected = model.predict(X)
+        np.testing.assert_array_equal(model.predict(X[:59]), expected[:59])
+        np.testing.assert_array_equal(model.predict(X[::-1]), expected[::-1])
+
+
+@pytest.mark.parametrize("cost", [False, True])
+def test_predict_tries_a_second_method(
+    cost: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first method can stop without a result (#80)."""
+    data = simulate_sfa(n_obs=60, n_inputs=2, cost=cost, seed=3)
+    model = StoNED(cost=cost).fit(data.X, data.y)
+    X = np.vstack([data.X * 1.01, data.X.min(axis=0) * 0.5, data.X.max(axis=0) * 2.0])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # some rows are outside the data
+        expected = model.predict(X)
+    assert 0 < np.isnan(expected).sum() < len(X)
+    used = []
+
+    def first_method_stops(*args: object, method: str, **kwargs: object) -> object:
+        used.append(method)
+        found = linprog(*args, method=method, **kwargs)
+        if method == "highs":
+            found.status, found.fun = 4, None
+        return found
+
+    monkeypatch.setattr(cnls_module, "linprog", first_method_stops)
+    with pytest.warns(UserWarning, match="not defined"):
+        np.testing.assert_allclose(model.predict(X), expected, atol=1e-5)
+    assert used == ["highs", "highs-ipm"] * len(X)
 
 
 def test_different_small_inputs_stay_apart() -> None:

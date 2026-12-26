@@ -201,7 +201,8 @@ def envelope(
 
     For production it is the smallest increasing concave function that is not
     below the fitted values, for cost the largest convex one that is not above
-    them. ``nan`` where none exists.
+    them. ``nan`` where none exists. Rows of ``X_fit`` keep their fitted values:
+    where the frontier is steep, the tolerance of the solver would change them.
     """
     scale = X_fit.mean(axis=0)
     shift = float(np.max(phi_log))
@@ -209,8 +210,10 @@ def envelope(
     points, targets = X_fit / scale, X / scale
     sign = -1.0 if cost else 1.0
     equality = {} if constant else {"A_eq": np.ones((1, len(phi))), "b_eq": [1.0]}
-    result = np.full(len(X), np.nan)
-    for row, target in enumerate(targets):
+    fitted = dict(zip(map(tuple, X_fit.tolist()), phi_log.tolist(), strict=True))
+    result = np.array([fitted.get(tuple(x), np.nan) for x in X.tolist()])
+    for row in np.flatnonzero(np.isnan(result)):
+        target = targets[row]
         # Production: best mix of observations that needs no more inputs.
         # Cost: cheapest mix that makes at least the outputs.
         for method in _METHODS:
