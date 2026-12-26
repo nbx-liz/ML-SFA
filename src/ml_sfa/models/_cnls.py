@@ -32,11 +32,13 @@ _MIN_CHANGE_PER_ROW = 1e-14
 _CUTS_PER_ROW = 3
 # Settings of the solver, tried in this order. The data are already scaled, and
 # scaling them again can stop the solver early, for example with one input and
-# constant returns, or with equal inputs. Shorter steps are slower but safer.
+# constant returns, or with equal inputs. Shorter steps are slower but safer. The
+# last settings solve most of the rare cases with almost equal inputs that remain.
 _SETTINGS = (
     {"equilibrate_enable": False},
     {"max_step_fraction": 0.9, "static_regularization_constant": 1e-10},
     {"max_step_fraction": 0.9, "equilibrate_enable": False},
+    {"static_regularization_constant": 1e-7},
 )
 # Methods for the linear programmes. The first one can stop without a result when
 # inputs are almost equal.
@@ -201,8 +203,7 @@ def envelope(
 
     For production it is the smallest increasing concave function that is not
     below the fitted values, for cost the largest convex one that is not above
-    them. ``nan`` where none exists. Rows of ``X_fit`` keep their fitted values:
-    where the frontier is steep, the tolerance of the solver would change them.
+    them. ``nan`` where none exists.
     """
     scale = X_fit.mean(axis=0)
     shift = float(np.max(phi_log))
@@ -210,10 +211,8 @@ def envelope(
     points, targets = X_fit / scale, X / scale
     sign = -1.0 if cost else 1.0
     equality = {} if constant else {"A_eq": np.ones((1, len(phi))), "b_eq": [1.0]}
-    fitted = dict(zip(map(tuple, X_fit.tolist()), phi_log.tolist(), strict=True))
-    result = np.array([fitted.get(tuple(x), np.nan) for x in X.tolist()])
-    for row in np.flatnonzero(np.isnan(result)):
-        target = targets[row]
+    result = np.full(len(X), np.nan)
+    for row, target in enumerate(targets):
         # Production: best mix of observations that needs no more inputs.
         # Cost: cheapest mix that makes at least the outputs.
         for method in _METHODS:

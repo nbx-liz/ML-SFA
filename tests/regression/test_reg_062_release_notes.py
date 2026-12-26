@@ -42,7 +42,11 @@ def _shell_lines(text: str) -> list[str]:
 
 @pytest.mark.parametrize(
     ("version", "expected"),
-    [("v0.1.0", "- `BaseSFAEstimator` abstract"), ("v0.2.0", "`X[::-1]`")],
+    [
+        ("v0.1.0", "- `BaseSFAEstimator` abstract"),
+        ("v0.2.0", "`X[::-1]`"),
+        ("v0.3.0", "`StoNED`, a"),
+    ],
 )
 def test_notes_keep_code_names(version: str, expected: str) -> None:
     """Only the section of the version is printed, with its backticks."""
