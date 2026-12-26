@@ -38,10 +38,14 @@ installation:
 | `make lint` | Ruff lint |
 | `make format-check` | Ruff formatting |
 | `make typecheck` | mypy in strict mode |
-| `make test` | pytest with at least 80% coverage |
+| `make test` | pytest with at least 80% coverage of lines and branches |
 
 Mark tests that take minutes with `slow`; they are skipped by default, and
 `uv run pytest -m ""` runs them too.
+
+CI also runs the tests with the lowest versions that `pyproject.toml` allows, and
+the core package on macOS and Windows. The newest versions run every week, for
+pull requests to `main`, and for branches named `ci/...`.
 
 ## Tests
 

@@ -8,12 +8,16 @@ from pathlib import Path
 import pytest
 
 _README = Path(__file__).parents[2] / "README.md"
-_EXAMPLES = re.findall(r"^```python\n(.*?)^```$", _README.read_text(), re.M | re.S)
+_EXAMPLES = re.findall(
+    r"^```python\n(.*?)^```$", _README.read_text(encoding="utf-8"), re.M | re.S
+)
 
 
 def test_every_python_block_is_run() -> None:
     """No code block is written in a form that the extraction misses."""
-    fences = re.findall(r"^\s*(?:```+|~~~+).*$", _README.read_text(), re.M)
+    fences = re.findall(
+        r"^\s*(?:```+|~~~+).*$", _README.read_text(encoding="utf-8"), re.M
+    )
     opening = [fence.strip() for fence in fences[::2]]
     assert set(opening) <= {"```python", "```bash"}
     assert opening.count("```python") == len(_EXAMPLES) > 0

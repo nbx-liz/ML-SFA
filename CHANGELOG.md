@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `[64, 32]`. (#52)
 - The minimum version of scikit-learn is 1.6. `ml_sfa.models` needs it, so older
   versions could not be imported. (#52)
+- The `bart` extra needs PyMC 5.24 and PyMC-BART 0.10 or later. The old minimum
+  versions could not be imported together. (#51)
 - `BARTFrontierSFA` integrates the inefficiency out of the likelihood, and its
   trees model the mean of `y`. The chains now mostly agree; before, they did not
   converge with the default settings. All results change, and a fit takes about

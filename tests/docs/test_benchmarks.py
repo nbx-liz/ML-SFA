@@ -49,14 +49,14 @@ def test_small_run(
     ]
     path = tmp_path / "results.csv"
     script.run(tasks, path, jobs=1)
-    first = path.read_text()
+    first = path.read_text(encoding="utf-8")
     data = script.load(path)
     assert len(data) == len(tasks)
     assert data["error"].isna().all()
     assert data["rmse_te"].between(0.0, 0.5).all()
     monkeypatch.setattr(script, "run_task", None)
     script.run(tasks, path, jobs=1)
-    assert path.read_text() == first
+    assert path.read_text(encoding="utf-8") == first
     assert "| Kernel |" in script.report(data)
 
 
@@ -95,7 +95,9 @@ def test_resume_after_interruption(
         path.touch()
     else:
         script.run(tasks[:2], path, jobs=1)
-        path.write_text(path.read_text().rstrip("\n") + "\n" + rest.strip("\n"))
+        path.write_text(
+            path.read_text(encoding="utf-8").rstrip("\n") + "\n" + rest.strip("\n")
+        )
     script.run(tasks, path, jobs=1)
     data = script.load(path)
     assert sorted(data["seed"]) == [0, 1, 2]
