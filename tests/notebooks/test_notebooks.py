@@ -6,12 +6,15 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
-import nbformat
 import pytest
-from nbclient.exceptions import CellExecutionError
 
-from ..docs._markdown import GITHUB, ROOT, link_problems
-from ._checks import (
+# The jobs of compatibility.yml for single extras do not install these.
+nbformat = pytest.importorskip("nbformat")
+pytest.importorskip("ipykernel")
+CellExecutionError = pytest.importorskip("nbclient.exceptions").CellExecutionError
+
+from ..docs._markdown import GITHUB, ROOT, link_problems  # noqa: E402
+from ._checks import (  # noqa: E402
     EXTRAS,
     MAX_BYTES,
     execute,

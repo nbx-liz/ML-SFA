@@ -55,6 +55,7 @@ pull requests to `main`, and for branches named `ci/...`.
   The test must fail without the fix.
 - `tests/docs/`: runs the Python examples of the README and of `docs/`, and
   checks the API reference and the links against the repository.
+- `tests/notebooks/`: runs the notebooks and checks their stored outputs.
 
 Fix the seed of every simulation and estimator. When a statistical test fails,
 find the cause before touching its threshold.
