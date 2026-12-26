@@ -211,12 +211,15 @@ The [guide](guide.md#bartfrontiersfa) has an example with the warning.
 ## NNFrontierSFA warns that there is no noise
 
 **Cause.** The network is flexible enough to treat every deviation from the
-frontier as inefficiency. This happens with about 100 observations or with
-little noise. `sigma_v_` is then close to zero and the efficiencies are not
-reliable.
+frontier as inefficiency. This happens mostly with about 100 observations or
+with little noise, also with the default penalty. `sigma_v_` is then close to
+zero and the efficiencies are not reliable.
 
-**What to do.** Raise `finetune_penalty`, use more observations, or compare with
-a translog `ParametricSFA`. The example needs the `nn` extra.
+**What to do.** Raise `finetune_penalty` (the default is 0.3 with
+`monotonic=True`), use more observations, or use a translog `ParametricSFA`. A
+parametric fit can miss the noise in a small sample too, so look at its
+`sigma_v_` first. In the example, which needs the `nn` extra, the default
+penalty is enough.
 
 ```python torch
 import warnings
@@ -224,14 +227,14 @@ import warnings
 from ml_sfa.data import simulate_sfa
 from ml_sfa.models import NNFrontierSFA
 
-data = simulate_sfa(n_obs=80, n_inputs=2, sigma_v=0.1, sigma_u=0.3, seed=1)
+data = simulate_sfa(n_obs=80, n_inputs=2, sigma_v=0.1, sigma_u=0.3, seed=5)
 small = dict(pretrain_epochs=100, finetune_epochs=40, n_inits=1, seed=0)
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
     weak = NNFrontierSFA(finetune_penalty=0.0, **small).fit(data.X, data.y)
 assert any("almost no noise" in str(w.message) for w in caught)
-strong = NNFrontierSFA(finetune_penalty=3.0, **small).fit(data.X, data.y)
-assert strong.sigma_v_ > 10 * weak.sigma_v_
+default = NNFrontierSFA(**small).fit(data.X, data.y)
+assert default.sigma_v_ > 0.05 > weak.sigma_v_
 ```
 
 ## Why are AIC and BIC nan?

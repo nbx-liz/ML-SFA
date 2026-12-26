@@ -113,6 +113,10 @@ def _other_kernel(notebook: nbformat.NotebookNode) -> None:
     notebook.metadata.kernelspec.name = "my-env"
 
 
+def _extra_metadata(notebook: nbformat.NotebookNode) -> None:
+    notebook.metadata["widgets"] = {}
+
+
 def _too_large(notebook: nbformat.NotebookNode) -> None:
     notebook.cells.append(nbformat.v4.new_markdown_cell("x" * MAX_BYTES))
 
@@ -146,6 +150,7 @@ def _too_large(notebook: nbformat.NotebookNode) -> None:
         (_no_count, "execution counts"),
         (_timing, "cell metadata"),
         (_other_kernel, "kernelspec"),
+        (_extra_metadata, "unexpected notebook metadata"),
         (_too_large, "larger than"),
     ],
 )
