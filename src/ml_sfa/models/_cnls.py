@@ -30,8 +30,6 @@ _MIN_CHANGE = 1e-8
 # The same per observation, for data that a frontier fits (almost) exactly.
 _MIN_CHANGE_PER_ROW = 1e-14
 _CUTS_PER_ROW = 3
-# Rows whose inputs all differ by less than this share are treated as equal.
-_SAME_INPUTS = 1e-4
 # Settings of the solver, tried in this order. The data are already scaled, and
 # scaling them again can stop the solver early, for example with one input and
 # constant returns, or with equal inputs. Shorter steps are slower but safer.
@@ -40,29 +38,14 @@ _SETTINGS = (
     {"max_step_fraction": 0.9, "static_regularization_constant": 1e-10},
     {"max_step_fraction": 0.9, "equilibrate_enable": False},
 )
+# Methods for the linear programmes. The first one can stop without a result when
+# inputs are almost equal.
+_METHODS = ("highs", "highs-ipm")
+_INFEASIBLE = 2  # status of linprog
 
 
 class ConvergenceError(RuntimeError):
     """The solver did not find a solution."""
-
-
-def _merge_rows(
-    X: FloatArray,
-) -> tuple[FloatArray, npt.NDArray[np.intp], npt.NDArray[np.intp]]:
-    """Return the distinct rows, the index of each row in them, and their counts.
-
-    Almost equal rows count as equal. Between them the best frontier can be a
-    cliff, which the solver finds only inaccurately and which means nothing.
-    """
-    logarithm = np.log(X)
-    group = np.full(len(X), -1, dtype=np.intp)
-    first: list[int] = []
-    for row in np.lexsort(X.T[::-1]):
-        if group[row] < 0:
-            near = np.abs(logarithm - logarithm[row]).max(axis=1) <= _SAME_INPUTS
-            group[near & (group < 0)] = len(first)
-            first.append(int(row))
-    return X[first], group, np.bincount(group)
 
 
 def _planes(X: FloatArray, constant: bool) -> FloatArray:
@@ -156,7 +139,8 @@ def shape_constrained_regression(
     y = y - shift
     # Rows with the same inputs have the same value. One weighted row for them gives
     # the same fit with fewer constraints.
-    X, group, count = _merge_rows(X)
+    X, group, count = np.unique(X, axis=0, return_inverse=True, return_counts=True)
+    group = group.reshape(-1)
     mean = np.bincount(group, y) / count
     within = float(np.sum((y - mean[group]) ** 2))
     root = np.sqrt(count)
@@ -229,18 +213,21 @@ def envelope(
     for row, target in enumerate(targets):
         # Production: best mix of observations that needs no more inputs.
         # Cost: cheapest mix that makes at least the outputs.
-        found = linprog(
-            -sign * phi,
-            A_ub=sign * points.T,
-            b_ub=sign * target,
-            method="highs",
-            **equality,
-        )
+        for method in _METHODS:
+            found = linprog(
+                -sign * phi,
+                A_ub=sign * points.T,
+                b_ub=sign * target,
+                method=method,
+                **equality,
+            )
+            if found.status in (0, _INFEASIBLE):
+                break
         if found.status == 0:
             value = -sign * float(found.fun)
             if value > 0.0:
                 result[row] = np.log(value) + shift
-        elif found.status != 2:  # 2: infeasible
+        elif found.status != _INFEASIBLE:
             msg = f"The linear programme was not solved: {found.message}"
             raise ConvergenceError(msg)
     return result

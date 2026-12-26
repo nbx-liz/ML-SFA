@@ -220,8 +220,7 @@ def test_one_input_with_constant_returns_is_a_mean(cost: bool) -> None:
         fitted = shape_constrained_regression(data.X, data.y, cost=cost, constant=True)
         logarithm = np.log(data.X[:, 0])
         expected = logarithm + np.mean(data.y - logarithm)
-        # Almost equal inputs share one value, up to 1e-4 from their own.
-        np.testing.assert_allclose(fitted, expected, atol=1.5e-4)
+        np.testing.assert_allclose(fitted, expected, atol=1e-5)
 
 
 @pytest.mark.parametrize(("cost", "returns"), _KINDS)
@@ -243,24 +242,27 @@ def test_repeated_and_tied_inputs(cost: bool, returns: str) -> None:
             assert np.all(np.isfinite(fitted))
 
 
-@pytest.mark.parametrize("jitter", [1e-7, 1e-6, 1e-5])
-@pytest.mark.parametrize(("cost", "returns"), _KINDS)
-def test_almost_equal_inputs_count_as_equal(
-    cost: bool, returns: str, jitter: float
-) -> None:
-    """Rounding of the inputs does not change the fit (#80)."""
-    kind = {"cost": cost, "constant": returns == "constant"}
-    rng = np.random.default_rng(1)
-    data = _data(cost)
-    X = np.vstack([data.X[:30], data.X[:30]])
-    expected = shape_constrained_regression(X, data.y, **kind)
-    moved = X * (1.0 + jitter * rng.uniform(-1.0, 1.0, X.shape))
-    fitted = shape_constrained_regression(moved, data.y, **kind)
-    np.testing.assert_allclose(fitted, expected, atol=1e-3)
+@pytest.mark.parametrize("jitter", [3e-5, 1e-4])
+@pytest.mark.parametrize("cost", [False, True])
+def test_almost_equal_inputs_have_one_frontier(cost: bool, jitter: float) -> None:
+    """A row has the same frontier alone and with all other rows (#80)."""
+    for seed in range(12):
+        rng = np.random.default_rng(seed)
+        X = np.repeat(rng.uniform(1.0, 10.0, (15, 2)), 4, axis=0)
+        X *= np.exp(rng.normal(0.0, jitter, X.shape))
+        u = np.abs(rng.normal(0.0, 0.3, 60))
+        y = 0.8 * np.log(X).mean(axis=1) + rng.normal(0.0, 0.15, 60)
+        y += u if cost else -u
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # some samples have a wrong skewness
+            model = StoNED(cost=cost).fit(X, y)
+        # Without the last row, the rows are not recognised as the training data.
+        expected = model.predict(X)[:59]
+        np.testing.assert_allclose(model.predict(X[:59]), expected, atol=1e-5)
 
 
 def test_different_small_inputs_stay_apart() -> None:
-    """Equal means a small relative difference, also next to much larger inputs."""
+    """Also next to much larger inputs."""
     X = np.array([[1e-6], [2e-6], [1.0]])
     y = np.log(X[:, 0])
     fitted = shape_constrained_regression(X, y, cost=False, constant=True)

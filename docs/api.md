@@ -287,8 +287,13 @@ StoNED.summary()
 
 The model first fits the average output by least squares under the shape
 constraints. The frontier is this function times a constant, which follows from
-the mean inefficiency. Rows whose inputs all differ by less than 0.01% are
-treated as equal and get the same frontier value.
+the mean inefficiency. Rows with equal inputs have the same frontier value.
+
+Almost equal inputs, with differences of about 0.1% or less, need care. The
+constraints allow the frontier to jump between them, mostly at the edge of the
+data. With differences of about 0.001%, or if all inputs span only 0.1%, the fit
+still has the required shape but can miss the least squares optimum. Rounding
+almost equal inputs to the same value avoids both.
 
 Attributes after `fit`:
 
