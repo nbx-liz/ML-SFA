@@ -37,9 +37,10 @@ comparison.
 
 ## Electricity costs
 
-Costs of 123 electricity firms with output, its square and two price ratios. The
-reference values are from [FronPy](https://github.com/AlexStead/FronPy), an
-independent Python package. The tests of ML-SFA repeat this comparison.
+123 electricity firms with output, its square, and the prices of labour and
+capital. Costs and prices are relative to the fuel price. The reference values
+are from [FronPy](https://github.com/AlexStead/FronPy), an independent Python
+package. The tests of ML-SFA repeat this comparison.
 
 | Log-likelihood | FronPy | ML-SFA |
 |---|---|---|

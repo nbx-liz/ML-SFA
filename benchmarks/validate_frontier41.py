@@ -6,7 +6,8 @@ The data are not part of this repository. Both files are in the R package
 
     uv run python benchmarks/validate_frontier41.py front41Data.txt.gz EG1.OUT
 
-This prints the table of ``docs/validation.md``.
+This prints the table of ``docs/validation.md``. Run it again when the estimation of
+``ParametricSFA`` changes; the tests cannot do it without the data.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.stats import norm
+from scipy.special import log_ndtr
 
 from ml_sfa.models import ParametricSFA
 
@@ -54,8 +55,8 @@ def battese_coelli(model: ParametricSFA, X: pd.DataFrame, y: pd.Series) -> np.nd
     variance = model.sigma_v_**2 + model.sigma_u_**2
     location = (model.predict(X) - y.to_numpy()) * model.sigma_u_**2 / variance
     scale = model.sigma_v_ * model.sigma_u_ / np.sqrt(variance)
-    ratio = norm.cdf(location / scale - scale) / norm.cdf(location / scale)
-    return np.asarray(np.exp(scale**2 / 2 - location) * ratio)
+    ratio = log_ndtr(location / scale - scale) - log_ndtr(location / scale)
+    return np.asarray(np.exp(scale**2 / 2 - location + ratio))
 
 
 def main() -> None:

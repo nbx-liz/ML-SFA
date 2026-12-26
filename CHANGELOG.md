@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `statsmodels` and `matplotlib` are no longer installed. The package never used
+- `statsmodels` and `matplotlib` are no longer required. The package never used
   them. (#60)
 - Methods after `fit` raise `ValueError` for wrong input: another number of
   columns, columns of a data frame with other names or in another order, NaN or

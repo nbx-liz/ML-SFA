@@ -2,8 +2,9 @@
 
 `electricity.csv` is an unchanged copy of `fronpy/data/electricity.csv` from
 [FronPy](https://github.com/AlexStead/FronPy). It has the costs of 123 electricity
-firms, in logarithms and without a header: log cost, constant, log output, its
-square, and two log price ratios. The reference values in
+firms, in logarithms and without a header: cost relative to the fuel price,
+constant, output, the square of log output, and the prices of labour and capital
+relative to the fuel price. The reference values in
 `tests/integration/test_published_results.py` are from
 `tests/reference_values.json` of the same project.
 
