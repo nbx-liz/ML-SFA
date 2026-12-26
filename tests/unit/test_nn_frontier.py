@@ -75,7 +75,7 @@ class TestNNFrontierSFAConstructor:
         params = model.get_params()
         assert params["inefficiency"] == "half-normal"
         assert params["cost"] is False
-        assert params["hidden_dims"] == [64, 32]
+        assert params["hidden_dims"] is None  # fit uses [64, 32]
         assert params["monotonic"] is True
 
     def test_custom_params(self) -> None:

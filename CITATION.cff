@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: If you use ML-SFA in your work, please cite it.
+title: "ML-SFA: Machine Learning approaches to Stochastic Frontier Analysis"
+type: software
+authors:
+  - name: ML-SFA Authors
+repository-code: "https://github.com/nbx-liz/ML-SFA"
+license: MIT
+keywords:
+  - stochastic frontier analysis
+  - efficiency analysis
+  - econometrics
+  - machine learning

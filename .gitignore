@@ -46,6 +46,7 @@ Thumbs.db
 data/raw/
 data/processed/
 *.csv
+!tests/data/*.csv
 *.parquet
 !configs/*.csv
 
@@ -64,3 +65,6 @@ data/processed/
 AGENTS.md
 CLAUDE.md
 GEMINI.md
+
+# Published benchmark results
+!benchmarks/results/*.csv

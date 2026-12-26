@@ -1,8 +1,9 @@
 """BART-based Stochastic Frontier Analysis estimator.
 
 Implements ``BARTFrontierSFA``, which models the production frontier using
-Bayesian Additive Regression Trees (BART) and simultaneously estimates
-inefficiency via a data-augmentation Gibbs sampler in PyMC.
+Bayesian Additive Regression Trees (BART) and simultaneously estimates the
+scales of noise and inefficiency in PyMC. The inefficiency of each firm is
+integrated out of the likelihood and drawn afterwards.
 
 The Bayesian framework naturally provides posterior distributions for
 technical efficiency, enabling credible interval estimation.
@@ -12,38 +13,62 @@ Requires ``pymc`` and ``pymc-bart`` (install via ``pip install ml-sfa[bart]``).
 
 from __future__ import annotations
 
-from typing import Self
+import warnings
+from typing import Any, Self
 
 import numpy as np
 import pymc as pm
 import pymc_bart as pmb
-from scipy.special import log_ndtr
 
 from ml_sfa._types import FloatArray, InefficiencyType
-from ml_sfa.models.base import BaseSFAEstimator, SFASummary
+from ml_sfa.models._bart_error import (
+    composite_error_logp,
+    draw_inefficiency,
+    mean_inefficiency,
+)
+from ml_sfa.models._bart_rng import seeded_global_rngs
+from ml_sfa.models.base import (
+    BaseSFAEstimator,
+    SFASummary,
+    same_inputs,
+    same_outputs,
+)
+from ml_sfa.models.parametric import _nll_exponential, _nll_half_normal
 from ml_sfa.utils.distributions import (
     Exponential,
     HalfNormal,
     InefficiencyDistribution,
-    TruncatedNormal,
 )
 
 __all__ = ["BARTFrontierSFA"]
 
 _FRONTIER_TYPE = "bart"
+# By default PyMC-BART updates only 10% of the trees in a step. Updating all of
+# them with fewer particles gives more independent draws in the same time.
+_TREE_STEP = {"batch": (1.0, 1.0), "num_particles": 5}
+_MAX_RHAT = 1.05
+
+
+class _DiscardedTrees(list[object]):
+    """Tree storage that stays empty, because the trees are never used."""
+
+    def append(self, trees: object) -> None:
+        """Ignore the trees of one draw."""
 
 
 class BARTFrontierSFA(BaseSFAEstimator):
     """BART-based Stochastic Frontier Analysis estimator.
 
-    Uses PyMC-BART for nonparametric frontier estimation with
-    data-augmented MCMC inference for simultaneous error decomposition.
+    Uses PyMC-BART for nonparametric frontier estimation with MCMC inference
+    for simultaneous error decomposition. The trees model the mean of ``y``;
+    the frontier is this mean plus (production) or minus (cost) the mean
+    inefficiency.
 
     Parameters
     ----------
     inefficiency : InefficiencyType
-        Inefficiency distribution: ``"half-normal"``, ``"truncated-normal"``,
-        or ``"exponential"``.
+        Inefficiency distribution: ``"half-normal"`` or ``"exponential"``.
+        ``fit`` raises ``ValueError`` for ``"truncated-normal"``.
     cost : bool
         If ``True``, estimate a cost frontier.
     n_trees : int
@@ -53,9 +78,27 @@ class BARTFrontierSFA(BaseSFAEstimator):
     n_tune : int
         Number of tuning (burn-in) steps.
     n_chains : int
-        Number of MCMC chains.
+        Number of MCMC chains. Convergence can only be checked with at least 2.
     seed : int or None
-        Random seed for reproducibility.
+        Random seed for reproducibility. Fits with the same seed, data and
+        parameters give the same result in one environment, unless other
+        threads use the NumPy global RNG during ``fit``. ``fit`` restores the
+        NumPy global RNG state, but reseeds the numba RNG from OS entropy. If
+        fits overlap in several threads, the NumPy state may stay changed.
+
+    Attributes
+    ----------
+    max_rhat_ : float
+        Largest R-hat over the two scales and the frontier values. It is close
+        to 1 when all chains agree; 1.01 is the usual limit. ``fit`` warns above
+        1.05. ``nan`` with a single chain.
+
+    Notes
+    -----
+    ``log_likelihood`` is a plug-in value at the posterior means, not a marginal
+    likelihood. The number of parameters of a sum of trees is not defined, so
+    ``summary`` reports ``nan`` for AIC and BIC; its ``n_params`` only counts the
+    trees and the two scales.
     """
 
     def __init__(
@@ -64,7 +107,7 @@ class BARTFrontierSFA(BaseSFAEstimator):
         *,
         cost: bool = False,
         n_trees: int = 50,
-        n_draws: int = 2000,
+        n_draws: int = 1000,
         n_tune: int = 1000,
         n_chains: int = 4,
         seed: int | None = None,
@@ -86,17 +129,50 @@ class BARTFrontierSFA(BaseSFAEstimator):
         """Return the distribution object for JLMS estimation."""
         if self.inefficiency == "half-normal":
             return HalfNormal()
-        if self.inefficiency == "truncated-normal":
-            return TruncatedNormal(mu=0.0)
         if self.inefficiency == "exponential":
             return Exponential()
-        msg = f"Unsupported inefficiency distribution: {self.inefficiency!r}"
+        msg = (
+            f"BARTFrontierSFA does not support inefficiency={self.inefficiency!r}. "
+            "Use 'half-normal' or 'exponential'."
+        )
         raise ValueError(msg)
 
-    def _build_model(self, X: np.ndarray, y: np.ndarray) -> pm.Model:
-        """Build the PyMC model with BART frontier and SFA error structure.
+    def _plug_in_log_likelihood(self, y: FloatArray, frontier: FloatArray) -> float:
+        """Log-likelihood of the configured model at the posterior means."""
+        nll = (
+            _nll_exponential if self.inefficiency == "exponential" else _nll_half_normal
+        )
+        params = np.array([1.0, np.log(self.sigma_v_), np.log(self.sigma_u_)])
+        return -nll(params, frontier[:, None], y, self.cost)
 
-        Uses data-augmentation approach: latent u_i is explicitly sampled.
+    def _check_convergence(self, draws: Any) -> float:
+        """Return the largest R-hat, and warn if the draws are not reliable."""
+        if draws.sizes["chain"] < 2:
+            msg = (
+                "The convergence of a single chain cannot be checked. Use n_chains=2 "
+                "or more; the default is 4."
+            )
+            warnings.warn(msg, UserWarning, stacklevel=3)
+            return float("nan")
+        rhat = pm.rhat(draws)
+        # Keep nan: a value that cannot be checked must not look converged.
+        largest = float(
+            np.max([rhat[name].max(skipna=False) for name in rhat.data_vars])
+        )
+        if not largest <= _MAX_RHAT:
+            msg = (
+                f"The chains have not converged: the largest R-hat is {largest:.2f}, "
+                f"but it should be at most {_MAX_RHAT}. Raise n_tune and n_draws, for "
+                "example to twice their values, before you rely on the estimates."
+            )
+            warnings.warn(msg, UserWarning, stacklevel=3)
+        return largest
+
+    def _build_model(self, X: np.ndarray, y: np.ndarray) -> pm.Model:
+        """Build the PyMC model with BART mean and SFA error structure.
+
+        ``mu`` is the mean of ``y``. The data determine it well, whereas the
+        level of the frontier depends on the mean inefficiency.
 
         Parameters
         ----------
@@ -110,7 +186,6 @@ class BARTFrontierSFA(BaseSFAEstimator):
         pm.Model
             The PyMC model ready for sampling.
         """
-        n = X.shape[0]
         sign = 1.0 if self.cost else -1.0
 
         with pm.Model() as model:
@@ -118,26 +193,50 @@ class BARTFrontierSFA(BaseSFAEstimator):
             sigma_v = pm.HalfNormal("sigma_v", sigma=1.0)
             sigma_u = pm.HalfNormal("sigma_u", sigma=1.0)
 
-            # BART frontier
+            # BART mean
             mu = pmb.BART("mu", X=X, Y=y, m=self.n_trees)
+            # By default the trees of every draw go to a list in a separate
+            # process, which keeps them as long as the model exists.
+            type(mu.owner.op).all_trees = _DiscardedTrees()
 
-            # Latent inefficiency
-            if self.inefficiency == "half-normal":
-                u = pm.HalfNormal("u", sigma=sigma_u, shape=n)
-            elif self.inefficiency == "exponential":
-                u = pm.Exponential("u", lam=1.0 / sigma_u, shape=n)
-            elif self.inefficiency == "truncated-normal":
-                u = pm.TruncatedNormal("u", mu=0.0, sigma=sigma_u, lower=0.0, shape=n)
-            else:
-                msg = f"Unsupported: {self.inefficiency!r}"
-                raise ValueError(msg)
+            def logp(value: Any, mean: Any, s_v: Any, s_u: Any) -> Any:
+                level = mean_inefficiency(s_u, self.inefficiency)
+                shortfall = sign * (value - mean) + level
+                return composite_error_logp(shortfall, s_v, s_u, self.inefficiency)
 
-            # Observation: y = mu + sign*u + v
-            # Production: y = f(x) - u + v → mu - u
-            # Cost:       y = f(x) + u + v → mu + u
-            pm.Normal("y_obs", mu=mu + sign * u, sigma=sigma_v, observed=y)
+            pm.CustomDist("y_obs", mu, sigma_v, sigma_u, logp=logp, observed=y)
 
         return model
+
+    def _is_training_data(self, X: FloatArray, y: FloatArray) -> bool:
+        """Whether checked *X* and *y* are the data of ``fit``."""
+        return same_inputs(X, self._X_train) and same_outputs(y, self._y_train)
+
+    def _predict(self, X: FloatArray) -> FloatArray:
+        """``predict`` for inputs that are already checked."""
+        if same_inputs(X, self._X_train):
+            return self._mu_posterior_mean.copy()
+
+        # Out-of-sample prediction not yet supported for BART
+        msg = (
+            "Out-of-sample prediction is not yet supported for "
+            "BARTFrontierSFA. Pass the training data."
+        )
+        raise NotImplementedError(msg)
+
+    def _inefficiency(self, X: FloatArray, y: FloatArray) -> FloatArray:
+        """``get_inefficiency`` for data that are already checked."""
+        # In-sample: posterior mean of u
+        if self._is_training_data(X, y):
+            u_mean: FloatArray = np.mean(self._u_posterior, axis=0)
+            return u_mean
+
+        # Another output for the training inputs: JLMS
+        epsilon = y - self._predict(X)
+        dist = self._get_distribution()
+        if self.cost:
+            return dist.conditional_mean(-epsilon, self.sigma_v_, self.sigma_u_)
+        return dist.conditional_mean(epsilon, self.sigma_v_, self.sigma_u_)
 
     # -- public interface ---------------------------------------------------
 
@@ -149,28 +248,27 @@ class BARTFrontierSFA(BaseSFAEstimator):
         X : FloatArray
             Input matrix of shape ``(n_samples, n_features)``.
         y : FloatArray
-            Observed output of shape ``(n_samples,)``.
+            Logarithm of the output, or of the cost with ``cost=True``, of shape
+            ``(n_samples,)``.
 
         Returns
         -------
         Self
             The fitted estimator.
         """
+        self._get_distribution()  # raises if not supported
         X_val, y_val = self._validate_data(X, y)
         n_obs = X_val.shape[0]
 
-        model = self._build_model(X_val, y_val)
-
-        random_seed = self.seed
-
-        with model:
+        with seeded_global_rngs(self.seed), self._build_model(X_val, y_val):
             trace = pm.sample(
                 draws=self.n_draws,
                 tune=self.n_tune,
                 chains=self.n_chains,
                 cores=1,
-                random_seed=random_seed,
+                random_seed=self.seed,
                 progressbar=False,
+                pgbart=_TREE_STEP,
             )
 
         # Store results
@@ -183,31 +281,35 @@ class BARTFrontierSFA(BaseSFAEstimator):
         self.sigma_v_ = float(posterior["sigma_v"].mean().values)
         self.sigma_u_ = float(posterior["sigma_u"].mean().values)
 
-        # Frontier posterior mean
-        self._mu_posterior_mean: FloatArray = (
-            posterior["mu"].mean(dim=("chain", "draw")).values
+        # Frontier posterior: the mean of y, shifted by the mean inefficiency
+        sign = 1.0 if self.cost else -1.0
+        level = mean_inefficiency(posterior["sigma_u"], self.inefficiency)
+        frontier = posterior["mu"] - sign * level
+        self._mu_posterior_mean: FloatArray = frontier.mean(
+            dim=("chain", "draw")
+        ).values
+        # PyMC 6 returns a DataTree, which gives only one variable at a time.
+        self.max_rhat_ = self._check_convergence(
+            frontier.to_dataset(name="frontier").assign(
+                sigma_v=posterior["sigma_v"], sigma_u=posterior["sigma_u"]
+            )
         )
 
-        # u posterior for TE computation
-        u_posterior = posterior["u"].values  # (chains, draws, n)
+        # u posterior for TE computation, shape (chains, draws, n)
+        u_posterior = draw_inefficiency(
+            sign * (y_val - frontier.transpose("chain", "draw", ...).values),
+            posterior["sigma_v"].values,
+            posterior["sigma_u"].values,
+            self.inefficiency,
+            np.random.default_rng(self.seed),
+        )
         self._u_posterior = u_posterior.reshape(-1, n_obs)  # (total_draws, n)
         te_posterior = np.exp(-self._u_posterior)
         self._te_posterior = te_posterior
 
-        # Approximate log-likelihood (plug-in estimate using posterior means).
-        # Not a proper Bayesian marginal likelihood; AIC/BIC from summary()
-        # should be interpreted with caution for cross-model comparison.
-        eps = y_val - self._mu_posterior_mean
-        sigma_sq = self.sigma_v_**2 + self.sigma_u_**2
-        sigma = np.sqrt(sigma_sq)
-        lam = self.sigma_u_ / self.sigma_v_
-        ll = float(
-            -n_obs * np.log(sigma)
-            + np.sum(log_ndtr(-eps * lam / sigma))
-            - np.sum(eps**2) / (2.0 * sigma_sq)
-            + 0.5 * n_obs * np.log(2.0 / np.pi)
+        self.log_likelihood_ = self._plug_in_log_likelihood(
+            y_val, self._mu_posterior_mean
         )
-        self.log_likelihood_ = ll
 
         self.n_features_in_ = X_val.shape[1]
         self.is_fitted_ = True
@@ -219,34 +321,24 @@ class BARTFrontierSFA(BaseSFAEstimator):
         return self
 
     def predict(self, X: FloatArray) -> FloatArray:
-        """Predict frontier values (posterior mean).
-
-        For in-sample data, returns the stored posterior mean.
-        For out-of-sample, uses JLMS with posterior mean sigmas.
+        """Return the posterior mean of the frontier for the training inputs.
 
         Parameters
         ----------
         X : FloatArray
-            Input matrix of shape ``(n_samples, n_features)``.
+            Training inputs of shape ``(n_samples, n_features)``.
 
         Returns
         -------
         FloatArray
-            Predicted frontier values of shape ``(n_samples,)``.
+            Frontier values of shape ``(n_samples,)``.
+
+        Raises
+        ------
+        NotImplementedError
+            For other inputs: predictions for new data are not supported.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-
-        # Check if in-sample (same data as training)
-        if X_arr.shape == self._X_train.shape and np.allclose(X_arr, self._X_train):
-            return self._mu_posterior_mean.copy()
-
-        # Out-of-sample prediction not yet supported for BART
-        msg = (
-            "Out-of-sample prediction is not yet supported for "
-            "BARTFrontierSFA. Pass the training data."
-        )
-        raise NotImplementedError(msg)
+        return self._predict(self._check_X(X))
 
     def efficiency(self, X: FloatArray, y: FloatArray) -> FloatArray:
         """Estimate technical efficiency (posterior mean).
@@ -263,22 +355,15 @@ class BARTFrontierSFA(BaseSFAEstimator):
         FloatArray
             Technical efficiency in ``(0, 1]`` of shape ``(n_samples,)``.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
+        X_arr, y_arr = self._check_X_y(X, y)
 
         # In-sample: use direct posterior mean of exp(-u)
-        if (
-            X_arr.shape == self._X_train.shape
-            and np.allclose(X_arr, self._X_train)
-            and np.allclose(y_arr, self._y_train)
-        ):
+        if self._is_training_data(X_arr, y_arr):
             result: FloatArray = np.mean(self._te_posterior, axis=0)
             return result
 
         # Out-of-sample: JLMS with posterior mean sigmas
-        u_hat = self.get_inefficiency(X_arr, y_arr)
-        te: FloatArray = np.exp(-u_hat)
+        te: FloatArray = np.exp(-self._inefficiency(X_arr, y_arr))
         return te
 
     def get_inefficiency(self, X: FloatArray, y: FloatArray) -> FloatArray:
@@ -296,26 +381,7 @@ class BARTFrontierSFA(BaseSFAEstimator):
         FloatArray
             Non-negative inefficiency estimates of shape ``(n_samples,)``.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
-
-        # In-sample: posterior mean of u
-        if (
-            X_arr.shape == self._X_train.shape
-            and np.allclose(X_arr, self._X_train)
-            and np.allclose(y_arr, self._y_train)
-        ):
-            u_mean: FloatArray = np.mean(self._u_posterior, axis=0)
-            return u_mean
-
-        # Out-of-sample: JLMS
-        pred = self.predict(X_arr)
-        epsilon = y_arr - pred
-        dist = self._get_distribution()
-        if self.cost:
-            return dist.conditional_mean(-epsilon, self.sigma_v_, self.sigma_u_)
-        return dist.conditional_mean(epsilon, self.sigma_v_, self.sigma_u_)
+        return self._inefficiency(*self._check_X_y(X, y))
 
     def get_noise(self, X: FloatArray, y: FloatArray) -> FloatArray:
         """Estimate noise component v.
@@ -332,13 +398,9 @@ class BARTFrontierSFA(BaseSFAEstimator):
         FloatArray
             Estimated noise values of shape ``(n_samples,)``.
         """
-        self._check_fitted()
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
-
-        pred = self.predict(X_arr)
-        epsilon = y_arr - pred
-        u_hat = self.get_inefficiency(X_arr, y_arr)
+        X_arr, y_arr = self._check_X_y(X, y)
+        epsilon = y_arr - self._predict(X_arr)
+        u_hat = self._inefficiency(X_arr, y_arr)
 
         if self.cost:
             return epsilon - u_hat
@@ -365,21 +427,12 @@ class BARTFrontierSFA(BaseSFAEstimator):
         """
         self._check_fitted()
 
-        # Rough approximation: one parameter per tree + sigma_v, sigma_u.
-        # BART's effective DoF is better captured by WAIC/LOO-CV.
-        n_params = self.n_trees + 2
-        n_obs = self._n_obs
-        ll = self.log_likelihood_
-
-        aic_val = -2.0 * ll + 2.0 * n_params
-        bic_val = -2.0 * ll + n_params * float(np.log(n_obs))
-
         return SFASummary(
-            n_obs=n_obs,
-            n_params=n_params,
-            log_likelihood=ll,
-            aic=aic_val,
-            bic=bic_val,
+            n_obs=self._n_obs,
+            n_params=self.n_trees + 2,
+            log_likelihood=self.log_likelihood_,
+            aic=float("nan"),
+            bic=float("nan"),
             sigma_v=self.sigma_v_,
             sigma_u=self.sigma_u_,
             mean_efficiency=self._mean_efficiency,
@@ -398,12 +451,15 @@ class BARTFrontierSFA(BaseSFAEstimator):
     ) -> tuple[FloatArray, FloatArray]:
         """Compute credible intervals for technical efficiency.
 
+        Raises ``NotImplementedError`` for data other than the training data,
+        because the posterior draws exist only for those observations.
+
         Parameters
         ----------
         X : FloatArray
-            Input matrix of shape ``(n_samples, n_features)``.
+            Training inputs of shape ``(n_samples, n_features)``.
         y : FloatArray
-            Observed output of shape ``(n_samples,)``.
+            Training output of shape ``(n_samples,)``.
         alpha : float
             Significance level. Default 0.05 gives a 95% credible interval.
 
@@ -417,19 +473,13 @@ class BARTFrontierSFA(BaseSFAEstimator):
             msg = f"alpha must be in (0, 1), got {alpha!r}"
             raise ValueError(msg)
 
-        X_arr = np.asarray(X, dtype=np.float64)
-        y_arr = np.asarray(y, dtype=np.float64)
+        X_arr, y_arr = self._check_X_y(X, y)
 
         # In-sample: use posterior TE draws directly
-        if (
-            X_arr.shape == self._X_train.shape
-            and np.allclose(X_arr, self._X_train)
-            and np.allclose(y_arr, self._y_train)
-        ):
+        if self._is_training_data(X_arr, y_arr):
             lower = np.quantile(self._te_posterior, alpha / 2, axis=0)
             upper = np.quantile(self._te_posterior, 1 - alpha / 2, axis=0)
             return np.maximum(lower, 0.0), np.minimum(upper, 1.0)
 
-        # Out-of-sample: JLMS point estimate with no posterior
-        te = self.efficiency(X_arr, y_arr)
-        return te, te
+        msg = "Credible intervals are only available for the training data."
+        raise NotImplementedError(msg)

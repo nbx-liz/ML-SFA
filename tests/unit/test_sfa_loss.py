@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-import torch
 
-from ml_sfa.models._sfa_loss import (
+torch = pytest.importorskip("torch")
+
+from ml_sfa.models._sfa_loss import (  # noqa: E402
     sfa_nll_exponential,
     sfa_nll_half_normal,
     sfa_nll_truncated_normal,
 )
-from ml_sfa.models.parametric import (
+from ml_sfa.models.parametric import (  # noqa: E402
     _nll_exponential,
     _nll_half_normal,
     _nll_truncated_normal,

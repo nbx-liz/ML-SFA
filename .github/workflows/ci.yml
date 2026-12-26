@@ -24,6 +24,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy src/ml_sfa/
+      # Without these packages, the notebook tests would be skipped.
+      - run: uv run python -c "import ipykernel, matplotlib, nbclient, nbformat"
       - name: Run tests
         run: |
           if [ "${{ github.base_ref }}" = "main" ] || [ "${{ github.ref }}" = "refs/heads/main" ]; then

@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-__all__ = ["MonotonicLinear", "MonotonicMLP"]
+__all__ = ["ConvexConcaveActivation", "MonotonicLinear", "MonotonicMLP"]
 
 
 class MonotonicLinear(nn.Module):
@@ -32,11 +32,17 @@ class MonotonicLinear(nn.Module):
 
     def __init__(self, in_features: int, out_features: int) -> None:
         super().__init__()
-        # (in, out) layout for x @ W matmul.  kaiming_uniform_ default
-        # mode="fan_in" uses dim[0]=in_features, which is correct.
-        self.raw_weight = nn.Parameter(torch.empty(in_features, out_features))
-        self.bias = nn.Parameter(torch.zeros(out_features))
-        nn.init.kaiming_uniform_(self.raw_weight)
+        # Effective weights average 1 / in_features, so that the sum over the
+        # inputs does not grow with the layer width. All weights are positive
+        # and do not cancel, unlike in an ordinary layer.
+        weight = 2.0 * torch.rand(in_features, out_features) / in_features + 1e-3
+        self.raw_weight = nn.Parameter(torch.log(torch.expm1(weight)))
+        # Different offsets place the bends of the units at different inputs.
+        self.bias = nn.Parameter(0.5 * torch.randn(out_features))
+
+    def weight(self) -> torch.Tensor:
+        """Return the effective, non-negative weights."""
+        return F.softplus(self.raw_weight)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Apply linear transform with non-negative weights.
@@ -51,20 +57,47 @@ class MonotonicLinear(nn.Module):
         torch.Tensor
             Output of shape ``(batch, out_features)``.
         """
-        w = F.softplus(self.raw_weight)
-        return x @ w + self.bias
+        return x @ self.weight() + self.bias
+
+
+class ConvexConcaveActivation(nn.Module):
+    """Increasing activation that is convex for one half of the units.
+
+    The first half uses ``softplus(h)`` and the second half its reflection
+    ``-softplus(-h)``, which is concave.
+    """
+
+    def forward(self, h: torch.Tensor) -> torch.Tensor:
+        """Apply the activation along the last dimension.
+
+        Parameters
+        ----------
+        h : torch.Tensor
+            Input of shape ``(..., units)``.
+
+        Returns
+        -------
+        torch.Tensor
+            Output of the same shape.
+        """
+        n_convex = (h.shape[-1] + 1) // 2
+        convex, concave = h[..., :n_convex], h[..., n_convex:]
+        return torch.cat([F.softplus(convex), -F.softplus(-concave)], dim=-1)
 
 
 class MonotonicMLP(nn.Module):
     """Multi-layer perceptron with monotonicity guarantee.
 
     All hidden layers use ``MonotonicLinear`` (non-negative weights) with
-    ``Softplus`` activation.  The output layer is also ``MonotonicLinear``
+    ``ConvexConcaveActivation``.  The output layer is also ``MonotonicLinear``
     but without activation, producing an unbounded scalar output.
 
     The combination of non-negative weights and monotone-increasing activation
     guarantees that the network output is non-decreasing in each input
-    dimension.
+    dimension.  Convex units alone would make the whole network convex, which
+    excludes decreasing returns; mixing both kinds removes that restriction
+    (Runje and Shankaranarayana, "Constrained Monotonic Neural Networks",
+    ICML 2023).  Use at least two units per hidden layer.
 
     Parameters
     ----------
@@ -81,7 +114,7 @@ class MonotonicMLP(nn.Module):
         prev_dim = in_dim
         for h_dim in hidden_dims:
             layers.append(MonotonicLinear(prev_dim, h_dim))
-            layers.append(nn.Softplus())
+            layers.append(ConvexConcaveActivation())
             prev_dim = h_dim
 
         # Output layer: monotonic linear, no activation

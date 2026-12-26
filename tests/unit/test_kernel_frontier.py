@@ -70,7 +70,7 @@ class TestKernelSFAConstructor:
         params = model.get_params()
         assert params["inefficiency"] == "half-normal"
         assert params["cost"] is False
-        assert params["bandwidth"] == "scott"
+        assert params["bandwidth"] == "auto"
         assert params["kernel"] == "gaussian"
         assert params["seed"] is None
 
@@ -271,13 +271,11 @@ class TestSummary:
         s = fitted_model.summary()
         assert ll == pytest.approx(s.log_likelihood, rel=1e-10)
 
-    def test_aic_bic_consistency(self, fitted_model: KernelSFA) -> None:
-        """AIC = -2*LL + 2*k, BIC = -2*LL + k*ln(n)."""
+    def test_aic_bic_not_defined(self, fitted_model: KernelSFA) -> None:
+        """Local likelihoods give no AIC or BIC (issue #24)."""
         s = fitted_model.summary()
-        expected_aic = -2.0 * s.log_likelihood + 2.0 * s.n_params
-        expected_bic = -2.0 * s.log_likelihood + s.n_params * np.log(s.n_obs)
-        assert s.aic == pytest.approx(expected_aic, rel=1e-10)
-        assert s.bic == pytest.approx(expected_bic, rel=1e-10)
+        assert np.isnan(s.aic)
+        assert np.isnan(s.bic)
 
 
 # ---------------------------------------------------------------------------

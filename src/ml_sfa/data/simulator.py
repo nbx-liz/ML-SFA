@@ -35,6 +35,7 @@ class SFADataset:
         sigma_u: Scale parameter for inefficiency distribution.
         n_obs: Number of observations.
         n_inputs: Number of input variables.
+        cost: ``True`` for a cost frontier (``y = frontier + v + u``).
     """
 
     X: FloatArray
@@ -49,6 +50,7 @@ class SFADataset:
     sigma_u: float
     n_obs: int
     n_inputs: int
+    cost: bool = False
 
 
 def _generate_inefficiency(
@@ -254,7 +256,8 @@ def simulate_sfa(
     Args:
         n_obs: Number of observations.
         n_inputs: Number of input variables.
-        frontier_type: ``"cobb-douglas"`` or ``"translog"``.
+        frontier_type: ``"cobb-douglas"``, ``"translog"`` or ``"nonlinear"``
+            (powers of the inputs and a sine term, outside both forms).
         inefficiency_dist: ``"half-normal"``, ``"truncated-normal"``,
             or ``"exponential"``.
         sigma_v: Standard deviation of symmetric noise.
@@ -327,4 +330,5 @@ def simulate_sfa(
         sigma_u=sigma_u,
         n_obs=n_obs,
         n_inputs=n_inputs,
+        cost=cost,
     )

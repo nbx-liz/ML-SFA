@@ -9,9 +9,14 @@ Tests MonotonicLinear and MonotonicMLP to verify:
 
 from __future__ import annotations
 
-import torch
+import pytest
 
-from ml_sfa.utils.constraints import MonotonicLinear, MonotonicMLP
+torch = pytest.importorskip("torch")
+
+from ml_sfa.utils.constraints import (  # noqa: E402
+    MonotonicLinear,
+    MonotonicMLP,
+)
 
 # ---------------------------------------------------------------------------
 # MonotonicLinear
